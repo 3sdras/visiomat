@@ -144,7 +144,9 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   itens de um grau, vale a regra da v1 (grade 10×10 esmaecida + número).
 - **Animações novas**:
   - `Pack`: uma segunda embalagem envolve a cópia e ganha faixa e expoente;
-  - `Unpack`: a tampa abre e os itens saem (até o M10, a caixa só some e os itens surgem no lugar dela).
+  - `Unpack`: a tampa sobe girando e esmaece, os itens de um grau abaixo pulam de dentro da caixa (em leque) e
+    o corpo some; depois os itens vão para a grade. As caixas do mesmo grau abrem em cascata. Bem afastado
+    (bloco), a caixa só some.
 
   Easing e tempos como na v1.
 - **Zoom semântico** (só front, M9). Por tamanho da caixa na tela:
@@ -152,7 +154,9 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   - normal: a caixa fechada;
   - maior que ~96 px: a caixa fica translúcida e mostra a estrutura de dentro. Uma caixa x² mostra caixas x lado a
     lado com reticências, porque a quantidade é desconhecida. Uma caixa cujo valor é conhecido (ao reabrir uma
-    `[x = n]` ou no Caixa-mistério depois de revelar) mostra os pontos.
+    `[x = n]` ou no Caixa-mistério depois de revelar) mostra o conteúdo: |n| itens de um grau abaixo, com o sinal
+    trocado se n < 0 (até 9 em grade; acima, grade 3×3 esmaecida com o número). Ao reabrir, `open_cell` informa
+    `known: { label, count, flip }`, da substituição mais interna do caminho aberto; vale também na reexecução.
 
   As transições entre os níveis são suaves, sem salto: cada caixa tem os três desenhos empilhados, e o de cima
   esmaece entre 20 e 28 px (bloco → fechada) e entre 88 e 104 px (fechada → aberta), acompanhando a câmera quadro

@@ -3,7 +3,7 @@
 
 import { gsap } from "gsap";
 import { Container, Graphics, Sprite, Text } from "pixi.js";
-import type { CellDto, Script, Sign, Step } from "../types";
+import type { CellDto, Known, Script, Sign, Step } from "../types";
 import type { Detail, GlobArt } from "./art";
 import type { MotherSnapshot } from "./cellView";
 import { dashedRoundRect } from "./dash";
@@ -149,6 +149,8 @@ export class Reaction {
     resolution: number,
     /** Nível de detalhe das caixas, fixo durante a reação (o do momento do `=`). */
     private detail: Detail,
+    /** x conhecido (reexecução de uma substituição): a caixa aberta mostra o conteúdo. */
+    private known: Known | null = null,
   ) {
     this.phases = chunk(script);
     this.d = this.phases.length > 12 ? 0.35 : 0.5;
@@ -297,10 +299,14 @@ export class Reaction {
             effectEnd = Math.max(effectEnd, d * 0.6);
             layoutAt = Math.max(layoutAt, d * 0.6);
             break;
-          case "unpack":
-            for (const [box, created] of step.boxes) this.unpack(box, created, step.flip, t);
+          case "unpack": {
+            // Cascata: as caixas do mesmo grau abrem uma logo após a outra.
+            const n = step.boxes.length;
+            const cascade = n > 1 ? Math.min(d * 0.25, (d * 1.2) / n) : 0;
+            step.boxes.forEach(([box, created], k) => this.unpack(box, created, step.flip, t, k * cascade));
             layoutAt = Math.max(layoutAt, d * 0.55);
             break;
+          }
           case "setAside":
             this.move(step.globs, "aside", "none");
             break;
@@ -403,7 +409,7 @@ export class Reaction {
   }
 
   private texture(id: number) {
-    return this.art.get(this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0, this.detail);
+    return this.art.get(this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0, this.detail, this.known);
   }
 
   private degrees(ids: number[]) {
@@ -438,25 +444,59 @@ export class Reaction {
     }
   }
 
-  /** A caixa some e, no lugar dela, surgem os itens de um grau abaixo (M10 anima a tampa). */
-  private unpack(box: number, created: number[], flip: boolean, t: number) {
+  /**
+   * A tampa sobe e esmaece, os itens de um grau abaixo pulam de dentro da caixa e o corpo some.
+   * `off`: atraso desta caixa na cascata da fase. Bem afastado (bloco), a caixa só some.
+   */
+  private unpack(box: number, created: number[], flip: boolean, t: number, off: number) {
     const d = this.d;
     const from = this.pos.get(box) ?? { x: 0, y: 0 };
     const sign = this.sign.get(box) ?? "pos";
-    const deg = (this.degree.get(box) ?? 1) - 1;
-    created.forEach((id) => {
-      this.sign.set(id, flip ? (sign === "pos" ? "neg" : "pos") : sign);
-      this.degree.set(id, deg);
-      const s = this.addSprite(id, from, 0);
-      this.tl.set(s, { x: from.x, y: from.y }, t);
-      this.tl.to(s, { alpha: 1, duration: d * 0.3 }, t + d * 0.2);
-      this.tl.fromTo(s.scale, { x: 0.4, y: 0.4 }, { x: 1, y: 1, duration: d * 0.3 }, t + d * 0.2);
-    });
+    const degree = this.degree.get(box) ?? 1;
+    const t0 = t + off;
     const bs = this.sprites.get(box);
-    if (bs) {
-      this.tl.to(bs.scale, { x: 1.3, y: 1.3, duration: d * 0.35 }, t);
-      this.tl.to(bs, { alpha: 0, duration: d * 0.35 }, t);
+    let lid: Sprite | null = null;
+    if (this.detail === "block") {
+      if (bs) {
+        this.tl.to(bs.scale, { x: 1.3, y: 1.3, duration: d * 0.35 }, t0);
+        this.tl.to(bs, { alpha: 0, duration: d * 0.35 }, t0);
+      }
+    } else {
+      const piece = (part: "body" | "lid") => {
+        const p = new Sprite(this.art.get(sign, degree, this.detail, this.known, part));
+        p.anchor.set(0.5);
+        p.position.set(from.x, from.y);
+        p.alpha = 0;
+        this.globLayer.addChild(p);
+        this.tl.set(p, { alpha: 1 }, t0);
+        return p;
+      };
+      const body = piece("body");
+      if (bs) this.tl.set(bs, { alpha: 0 }, t0);
+      this.tl.to(body, { alpha: 0, duration: d * 0.25 }, t0 + d * 0.35);
+      lid = piece("lid");
+      this.tl.to(lid, { y: from.y - 16, rotation: -0.5, duration: d * 0.3, ease: "power2.out" }, t0);
+      this.tl.to(lid, { alpha: 0, duration: d * 0.2 }, t0 + d * 0.3);
     }
+    const inner: Sign = flip ? (sign === "pos" ? "neg" : "pos") : sign;
+    const stagger = created.length > 1 ? Math.min(d * 0.06, (d * 0.15) / created.length) : 0;
+    created.forEach((id, i) => {
+      this.sign.set(id, inner);
+      this.degree.set(id, degree - 1);
+      const s = this.addSprite(id, from, 0);
+      const at = t0 + d * 0.15 + i * stagger;
+      // Saem em leque, para não ficarem um sobre o outro.
+      const fan = created.length > 1 ? (i / (created.length - 1) - 0.5) * Math.min(BOX, created.length * 7) : 0;
+      const up = { x: from.x + fan, y: from.y - 14 };
+      this.tl.set(s, { x: from.x, y: from.y + 4 }, t0);
+      this.tl.to(s, { alpha: 1, x: up.x, y: up.y, duration: d * 0.25, ease: "power2.out" }, at);
+      this.tl.fromTo(s.scale, { x: 0.4, y: 0.4 }, { x: 1, y: 1, duration: d * 0.25 }, at);
+      this.pos.set(id, up);
+      // Cada caixa leva os seus itens para a grade depois de abrir.
+      this.delay.set(id, off);
+    });
+    // A tampa fica por cima dos itens que saem.
+    if (lid) this.globLayer.addChild(lid);
     // Os itens tomam o lugar da caixa no agrupamento dela.
     this.bins = this.bins.filter((bin) => {
       const i = bin.globs.indexOf(box);

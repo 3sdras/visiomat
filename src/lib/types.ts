@@ -63,11 +63,19 @@ export interface EvalDto {
   script: Script | null;
 }
 
+/** x conhecido (célula reaberta de uma substituição): `count` itens em cada caixa, sinal trocado se `flip`. */
+export interface Known {
+  label: string;
+  count: number;
+  flip: boolean;
+}
+
 /** Célula aberta: mãe como estava montada, filhos e roteiro para reexecutar. */
 export interface OpenedDto {
   mother: CellDto;
   children: CellDto[];
   script: Script;
+  known: Known | null;
 }
 
 export interface OpenDto {

@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from "pixi.js";
-import type { CellDto } from "../types";
+import type { CellDto, Known } from "../types";
 import { Item, type GlobArt } from "./art";
 import { dashedRoundRect } from "./dash";
 import { BOX, cellLayout, motherLayout, type Slot } from "./layout";
@@ -44,6 +44,8 @@ export class CellView {
   private sprites = new Map<number, Item>();
   /** Lado da caixa na tela, em px (zoom semântico). */
   private boxPx = BOX;
+  /** x conhecido (célula reaberta de uma substituição). */
+  private known: Known | null = null;
   private childLayer = new Container();
   private childViews = new Map<number, CellView>();
   private opText = new Text({ text: "", style: { ...textStyle(30), fontWeight: "bold" } });
@@ -125,6 +127,12 @@ export class CellView {
     for (const v of this.childViews.values()) v.setResolution(resolution);
   }
 
+  /** x conhecido: a caixa aberta (zoom) mostra o conteúdo. Vale para os filhos; chame antes de `update`. */
+  setKnown(known: Known | null) {
+    this.known = known;
+    for (const v of this.childViews.values()) v.setKnown(known);
+  }
+
   /** Zoom semântico: cada caixa escolhe o nível de detalhe pelo seu tamanho na tela. */
   setBoxSize(px: number) {
     this.boxPx = px;
@@ -161,7 +169,7 @@ export class CellView {
         this.sprites.set(g.id, sprite);
         this.globLayer.addChild(sprite);
       }
-      sprite.set(g.sign, g.degree);
+      sprite.set(g.sign, g.degree, this.known);
       sprite.position.set(layout.slots[i].x, layout.slots[i].y);
       // Esmaecida: só a faixa de pontos.
       sprite.alpha = layout.faded && g.degree === 0 ? 0.3 : 1;
@@ -191,6 +199,7 @@ export class CellView {
         v = new CellView(this.art, false);
         v.setResolution(this.resolution);
         v.setBoxSize(this.boxPx);
+        v.setKnown(this.known);
         this.childViews.set(kid.id, v);
         this.childLayer.addChild(v.container);
       }

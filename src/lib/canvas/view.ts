@@ -207,6 +207,7 @@ export class SceneView {
     const view = new CellView(this.art);
     view.setResolution(this.textResolution());
     view.setBoxSize(this.boxPx);
+    view.setKnown(opened.known);
     view.update(opened.mother, true, (id) => byId.get(id));
     view.container.position.copyFrom(anchor.container.position);
     view.container.on("pointerdown", (e) => this.onIsoDown(e));
@@ -237,6 +238,7 @@ export class SceneView {
       restTarget(iso.opened.script),
       this.textResolution(),
       detailAt(this.boxPx),
+      iso.opened.known,
     );
     reaction.container.position.copyFrom(iso.view.container.position);
     this.prepare(reaction);

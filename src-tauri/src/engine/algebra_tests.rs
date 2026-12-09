@@ -448,3 +448,32 @@ fn simulate_rejects_bad_degree_steps() {
     let err = simulate(&[g(1, Sign::Pos, 1), g(2, Sign::Pos, 1)], &uneven).unwrap_err();
     assert!(err.contains("quantidades diferentes"), "{err}");
 }
+
+#[test]
+fn reopening_a_substitution_tells_what_is_inside_the_boxes() {
+    use super::scene::Known;
+    let known = |label: &str, count, flip| {
+        Some(Known {
+            label: label.to_string(),
+            count,
+            flip,
+        })
+    };
+    let mut s = algebra();
+    let p = linear(&mut s, 2, 6);
+    let four = num(&mut s, 4);
+    let m = run(&mut s, p, Op::Subst, four);
+    let opened = s.open(&[m]).unwrap();
+    assert_eq!(opened.known, known("x = 4", 4, false));
+    // Descendo pelo filho 2x + 6, x continua valendo 4.
+    let inner = s.open(&[m, p]).unwrap();
+    assert_eq!(inner.known, known("x = 4", 4, false));
+
+    let mut s = algebra();
+    let (xc, two, minus3) = (x(&mut s), num(&mut s, 2), num(&mut s, -3));
+    let sq = run(&mut s, xc, Op::Pow, two);
+    // Fora de uma substituição não há valor de x.
+    assert_eq!(s.open(&[sq]).unwrap().known, None);
+    let m = run(&mut s, sq, Op::Subst, minus3);
+    assert_eq!(s.open(&[m]).unwrap().known, known("x = −3", 3, true));
+}

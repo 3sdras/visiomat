@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
 use crate::engine::ops::Module;
-use crate::engine::scene::{Level, Opened, Scene, Status};
+use crate::engine::scene::{Known, Level, Opened, Scene, Status};
 use crate::engine::script::Script;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -199,12 +199,32 @@ pub struct EvalDto {
     pub script: Option<Script>,
 }
 
+/// x conhecido na célula aberta: quantos itens há em cada caixa e se trocam de sinal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct KnownDto {
+    pub label: String,
+    pub count: u64,
+    pub flip: bool,
+}
+
+impl From<&Known> for KnownDto {
+    fn from(k: &Known) -> Self {
+        KnownDto {
+            label: k.label.clone(),
+            count: k.count,
+            flip: k.flip,
+        }
+    }
+}
+
 /// Célula aberta: mãe montada (rótulo e símbolo da operação), filhos e roteiro para reexecutar.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OpenedDto {
     pub mother: CellDto,
     pub children: Vec<CellDto>,
     pub script: Script,
+    /// Ausente fora de uma substituição.
+    pub known: Option<KnownDto>,
 }
 
 impl From<&Opened> for OpenedDto {
@@ -213,6 +233,7 @@ impl From<&Opened> for OpenedDto {
             mother: CellDto::new(&o.mother, false),
             children: o.children.iter().map(|c| CellDto::new(c, false)).collect(),
             script: o.script.clone(),
+            known: o.known.as_ref().map(Into::into),
         }
     }
 }

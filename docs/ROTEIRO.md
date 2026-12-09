@@ -20,7 +20,7 @@
 - [x] **M7 — Motor algébrico (só Rust, sem UI):** `Poly`, `Glob.degree`, `Expr::Var`, `Op::Pow`/`Op::Subst`, `Module`; formatação (ESPEC-v2 §4.1); roteiros de +, −, oposto, ×, ÷, aⁿ e `[x = n]` com `Pack`/`Unpack`; `simulate` com grau; testes de §4.1 e §5.3. Todos os testes da v1 continuam passando.
 - [x] **M8 — Caixas na tela:** seletor de módulo (Inteiros fica idêntico à v1), botão e tecla `x`, botões `xⁿ` e `x =`, desenho da caixa (sinal, faixas, expoente), layout por grau, animação de `Pack`.
 - [x] **M9 — Zoom semântico:** três níveis de detalhe da caixa conforme o tamanho na tela, com transição suave; estrutura de x² por dentro.
-- [ ] **M10 — Substituir `x = n`:** animação de `Unpack` (tampa abre, itens saem), abertura em cascata por grau, história e reabertura com os pontos visíveis no zoom.
+- [x] **M10 — Substituir `x = n`:** animação de `Unpack` (tampa abre, itens saem), abertura em cascata por grau, história e reabertura com os pontos visíveis no zoom.
 - [ ] **M11 — Potência:** `aⁿ` de ponta a ponta (cópias nascendo dos pontos do expoente, multiplicações encadeadas), inclusive para números (`2³`).
 - [ ] **M12 — Equações (balança):** detalhar ESPEC-v2 §8 no início; montar, operar dos dois lados, detectar "resolvida", Conferir.
 - [ ] **M13 — Caixa-mistério:** detalhar ESPEC-v2 §9 no início; segredo só no Rust, desafios por nível, palpite e revelação.

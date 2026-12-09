@@ -1,12 +1,17 @@
 // Texturas dos itens (ESPEC §7, ESPEC-v2 §7): ponto (grau 0) e caixa x^grau, por sinal, em três
-// níveis de detalhe (zoom semântico): bloco, caixa fechada e caixa aberta.
+// níveis de detalhe (zoom semântico): bloco, caixa fechada e caixa aberta. A caixa também se
+// desenha em duas peças (corpo e tampa) para a animação de abrir.
 
 import { Container, Graphics, Rectangle, Sprite, Text, type Renderer, type Texture } from "pixi.js";
-import type { Sign } from "../types";
+import type { Known, Sign } from "../types";
 import { BOX, GLOB_R } from "./layout";
 import { theme } from "./theme";
 
 export type Detail = "block" | "closed" | "open";
+/** Caixa inteira, ou só uma das peças (fechada e aberta). */
+export type Part = "whole" | "body" | "lid";
+/** Acima disso, o conteúdo conhecido vira uma grade 3×3 esmaecida com o número por cima. */
+const MAX_INSIDE = 9;
 
 const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 /** Faixas de esmaecimento, em px na tela do lado da caixa (ESPEC-v2 §7: ~24 e ~96). */
@@ -20,14 +25,17 @@ export function detailAt(px: number): Detail {
 
 const ramp = ([a, b]: readonly [number, number], px: number) => Math.min(1, Math.max(0, (px - a) / (b - a)));
 
-/** Gera sob demanda e guarda uma textura por (sinal, grau, nível). */
+/** Gera sob demanda e guarda uma textura por (sinal, grau, nível, peça, conteúdo conhecido). */
 export class GlobArt {
   private cache = new Map<string, Texture>();
 
   constructor(private renderer: Renderer) {}
 
-  get(sign: Sign, degree: number, detail: Detail = "closed"): Texture {
-    const key = degree === 0 ? `${sign}0` : `${sign}${degree}${detail}`;
+  get(sign: Sign, degree: number, detail: Detail = "closed", known: Known | null = null, part: Part = "whole"): Texture {
+    if (detail === "block") part = "whole";
+    // O conteúdo só aparece no corpo da caixa aberta.
+    const inside = detail === "open" && part !== "lid" && known ? `k${known.count}${known.flip}` : "";
+    const key = degree === 0 ? `${sign}0` : `${sign}${degree}${detail}${part}${inside}`;
     let t = this.cache.get(key);
     if (t) return t;
     if (degree === 0) {
@@ -36,7 +44,11 @@ export class GlobArt {
       target.destroy();
     } else {
       const target =
-        detail === "block" ? block(sign, degree) : detail === "open" ? this.open(sign, degree) : closed(sign, degree);
+        detail === "block"
+          ? block(sign, degree)
+          : detail === "open"
+            ? this.open(sign, degree, known, part)
+            : closed(sign, degree, part);
       // Mesmo quadro nos três níveis: as camadas de um item ficam alinhadas.
       const h = BOX / 2 + 1;
       t = this.renderer.generateTexture({
@@ -58,28 +70,57 @@ export class GlobArt {
   }
 
   /**
-   * Caixa aberta: translúcida, com a estrutura de dentro. Como a quantidade é desconhecida, mostra
-   * dois itens de um grau abaixo seguidos de reticências.
+   * Caixa aberta: translúcida, com o que tem dentro. Sem x conhecido, dois itens de um grau abaixo
+   * e reticências; com x conhecido, os `count` itens (até 9; acima, grade 3×3 esmaecida e o número).
    */
-  private open(sign: Sign, degree: number) {
-    const c = new Container();
-    c.addChild(wrapping(sign, degree, true));
-    const y = LID / 2 + 4;
-    for (const x of [-7, 6]) {
-      if (degree === 1) {
-        c.addChild(new Graphics().circle(x, y, 3.6).fill(color(sign)));
-      } else {
-        const s = new Sprite(this.get(sign, degree - 1, "closed"));
-        s.anchor.set(0.5);
-        s.scale.set(0.3);
-        s.position.set(x, y);
-        c.addChild(s);
-      }
+  private open(sign: Sign, degree: number, known: Known | null, part: Part) {
+    const c = wrapping(sign, degree, true, part);
+    if (part === "lid") return c;
+    if (!known) {
+      const y = LID / 2 + 4;
+      for (const x of [-7, 6]) c.addChild(this.mini(sign, degree - 1, x, y, 13));
+      const dots = label("…", 16, color(sign));
+      dots.position.set(15, y + 2);
+      c.addChild(dots);
+      return c;
     }
-    const dots = label("…", 16, color(sign));
-    dots.position.set(15, y + 2);
-    c.addChild(dots);
+    const inner: Sign = known.flip ? (sign === "pos" ? "neg" : "pos") : sign;
+    const many = known.count > MAX_INSIDE;
+    const n = many ? MAX_INSIDE : known.count;
+    if (n === 0) return c;
+    const cols = Math.ceil(Math.sqrt(n));
+    const rows = Math.ceil(n / cols);
+    // Área livre abaixo da tampa, à direita das faixas: 32 × 22 (28 × 22 com faixas).
+    const width = degree >= 2 ? 28 : 32;
+    const cx = degree >= 2 ? 3 : 0;
+    const step = Math.min(width / cols, 22 / rows);
+    const top = -BOX / 2 + LID + 5;
+    const grid = new Container();
+    for (let i = 0; i < n; i++) {
+      const x = cx + ((i % cols) - (cols - 1) / 2) * step;
+      const y = top + 11 + (Math.floor(i / cols) - (rows - 1) / 2) * step;
+      grid.addChild(this.mini(inner, degree - 1, x, y, step * 0.85));
+    }
+    c.addChild(grid);
+    if (many) {
+      grid.alpha = 0.35;
+      const t = label(String(known.count), 13, theme.text);
+      // Contorno escuro: o número fica legível sobre a grade.
+      t.style.stroke = { color: theme.cellFill, width: 3 };
+      t.position.set(cx, top + 11);
+      c.addChild(t);
+    }
     return c;
+  }
+
+  /** Item pequeno de grau `degree` (ponto ou caixa fechada), com `size` px de lado, em (x, y). */
+  private mini(sign: Sign, degree: number, x: number, y: number, size: number) {
+    if (degree === 0) return new Graphics().circle(x, y, Math.min(3.6, size / 2)).fill(color(sign));
+    const s = new Sprite(this.get(sign, degree, "closed"));
+    s.anchor.set(0.5);
+    s.scale.set(size / BOX);
+    s.position.set(x, y);
+    return s;
   }
 }
 
@@ -87,6 +128,7 @@ export class GlobArt {
 export class Item extends Container {
   private sign: Sign | null = null;
   private degree = -1;
+  private known: Known | null = null;
   private px = BOX;
   private layers = new Map<Detail, Sprite>();
 
@@ -94,10 +136,12 @@ export class Item extends Container {
     super();
   }
 
-  set(sign: Sign, degree: number) {
-    if (sign === this.sign && degree === this.degree) return;
+  /** `known`: x conhecido, para a caixa aberta mostrar o conteúdo. */
+  set(sign: Sign, degree: number, known: Known | null = null) {
+    if (sign === this.sign && degree === this.degree && known === this.known) return;
     this.sign = sign;
     this.degree = degree;
+    this.known = known;
     for (const s of this.layers.values()) s.destroy();
     this.layers.clear();
     this.refresh();
@@ -134,7 +178,7 @@ export class Item extends Container {
   private layer(detail: Detail) {
     let s = this.layers.get(detail);
     if (s) return s;
-    s = new Sprite(this.art.get(this.sign!, this.degree, detail));
+    s = new Sprite(this.art.get(this.sign!, this.degree, detail, this.known));
     s.anchor.set(0.5);
     this.layers.set(detail, s);
     const order: Detail[] = ["open", "closed", "block"];
@@ -168,51 +212,58 @@ function dot(sign: Sign) {
 
 /**
  * Embalagem: corpo, tampa, laço e faixas na lateral (uma por grau acima de 1, até 3). Tudo cabe
- * no quadrado BOX × BOX. `ghost`: translúcida, para mostrar o que tem dentro.
+ * no quadrado BOX × BOX. `ghost`: translúcida, para mostrar o que tem dentro. `part`: só o corpo
+ * (com faixas e expoente) ou só a tampa (com o laço).
  */
-function wrapping(sign: Sign, degree: number, ghost: boolean) {
+function wrapping(sign: Sign, degree: number, ghost: boolean, part: Part = "whole") {
   const h = BOX / 2;
   const k = color(sign);
   const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
   const line = ghost ? { width: 1.5, color: k, alpha: 0.95 } : { width: 1.5, color: 0x000000, alpha: 0.35 };
   const white = (a: number) => ({ color: 0xffffff, alpha: ghost ? a * 0.55 : a });
-  const g = new Graphics()
-    .roundRect(-h + 1, -h + 3, BOX - 2, BOX - 4, 6)
-    .fill(fill)
-    .stroke(line)
-    // tampa, um pouco mais larga que o corpo
-    .roundRect(-h, -h + 2, BOX, LID, 4)
-    .fill(ghost ? { color: k, alpha: 0.3 } : { color: k })
-    .roundRect(-h, -h + 2, BOX, LID, 4)
-    .fill({ color: 0x000000, alpha: ghost ? 0 : 0.22 })
-    .stroke(line)
-    // laço: duas alças sobre a tampa
-    .ellipse(-4.5, -h + 3.5, 4.5, 3)
-    .fill(white(0.85))
-    .ellipse(4.5, -h + 3.5, 4.5, 3)
-    .fill(white(0.85))
-    .circle(0, -h + 4, 2)
-    .fill(white(1));
-  for (let i = 0; i < Math.min(degree - 1, 3); i++) {
-    g.rect(-h + 4 + i * 5, -h + 2 + LID + 2, 3, BOX - LID - 7).fill(white(0.55));
+  const g = new Graphics();
+  const body = part !== "lid";
+  if (body) {
+    g.roundRect(-h + 1, -h + 3, BOX - 2, BOX - 4, 6)
+      .fill(fill)
+      .stroke(line);
+    for (let i = 0; i < Math.min(degree - 1, 3); i++) {
+      g.rect(-h + 4 + i * 5, -h + 2 + LID + 2, 3, BOX - LID - 7).fill(white(0.55));
+    }
+  }
+  if (part !== "body") {
+    // tampa, um pouco mais larga que o corpo, e o laço sobre ela
+    g.roundRect(-h, -h + 2, BOX, LID, 4)
+      .fill(ghost ? { color: k, alpha: 0.3 } : { color: k })
+      .roundRect(-h, -h + 2, BOX, LID, 4)
+      .fill({ color: 0x000000, alpha: ghost ? 0 : 0.22 })
+      .stroke(line)
+      .ellipse(-4.5, -h + 3.5, 4.5, 3)
+      .fill(white(0.85))
+      .ellipse(4.5, -h + 3.5, 4.5, 3)
+      .fill(white(0.85))
+      .circle(0, -h + 4, 2)
+      .fill(white(1));
   }
   const c = new Container();
   c.addChild(g);
-  if (degree >= 2) {
+  // Expoente: no canto do corpo; na aberta, na tampa, para não cobrir o que tem dentro.
+  if (degree >= 2 && (ghost ? part !== "body" : body)) {
     const e = new Text({
       text: String(degree),
-      style: { fontFamily: theme.font, fontSize: 12, fontWeight: "bold", fill: ghost ? k : 0xffffff },
+      style: { fontFamily: theme.font, fontSize: ghost ? 10 : 12, fontWeight: "bold", fill: ghost ? k : 0xffffff },
     });
     e.anchor.set(1, 0);
-    e.position.set(h - 3, -h + 2 + LID);
+    e.position.set(h - 3, ghost ? -h + 2 : -h + 2 + LID);
     c.addChild(e);
   }
   return c;
 }
 
 /** Caixa fechada: a embalagem com a letra `x`. */
-function closed(sign: Sign, degree: number) {
-  const c = wrapping(sign, degree, false);
+function closed(sign: Sign, degree: number, part: Part) {
+  const c = wrapping(sign, degree, false, part);
+  if (part === "lid") return c;
   const x = label("x", 21, 0xffffff, true);
   x.position.set(degree >= 2 ? 3 : 0, LID / 2 + 1);
   c.addChild(x);

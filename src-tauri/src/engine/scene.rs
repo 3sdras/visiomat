@@ -34,6 +34,33 @@ pub struct Opened {
     pub mother: Cell,
     pub children: Vec<Cell>,
     pub script: Script,
+    /// Valor de x neste histórico (ESPEC-v2 §7): a substituição mais interna do caminho aberto.
+    pub known: Option<Known>,
+}
+
+/// O que há dentro de cada caixa quando x é conhecido: `count` itens de um grau abaixo, com o
+/// sinal da caixa trocado se `flip` (x negativo).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    pub label: String,
+    pub count: u64,
+    pub flip: bool,
+}
+
+/// x = n, se `cell` foi avaliada por uma substituição.
+fn known_of(cell: &Cell) -> Option<Known> {
+    let CellState::Evaluated { history } = &cell.state else {
+        return None;
+    };
+    let (Some(Op::Subst), [_, b]) = (history.op, &history.children[..]) else {
+        return None;
+    };
+    let n = b.value.coef(0).num;
+    Some(Known {
+        label: format!("x = {}", b.value),
+        count: n.unsigned_abs(),
+        flip: n < 0,
+    })
 }
 
 /// Estado canônico da cena. Violação de regra volta como `Err(mensagem)` com a cena
@@ -213,6 +240,7 @@ impl Scene {
         let (&first, rest) = path.split_first().ok_or(ERR_BAD_PATH)?;
         self.require_top_level(first)?;
         let mut cell = &self.cells[&first];
+        let mut known = known_of(cell);
         for id in rest {
             let CellState::Evaluated { history } = &cell.state else {
                 return Err(ERR_BAD_PATH.into());
@@ -222,6 +250,7 @@ impl Scene {
                 .iter()
                 .find(|c| c.id == *id)
                 .ok_or(ERR_BAD_PATH)?;
+            known = known_of(cell).or(known);
         }
         let CellState::Evaluated { history } = &cell.state else {
             return Err(ERR_NO_HISTORY.into());
@@ -253,6 +282,7 @@ impl Scene {
             mother,
             children: history.children.clone(),
             script: history.script.clone(),
+            known,
         })
     }
 
