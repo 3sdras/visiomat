@@ -39,6 +39,11 @@ impl Scene {
         self.cells.get(&id)
     }
 
+    /// Todas as células da cena (incluindo filhos de mães montadas), em ordem de id.
+    pub fn cells(&self) -> impl Iterator<Item = &Cell> {
+        self.cells.values()
+    }
+
     /// Itens de nível superior: células que não estão dentro de uma mãe montada.
     pub fn top_level(&self) -> Vec<CellId> {
         let inner: BTreeSet<CellId> = self

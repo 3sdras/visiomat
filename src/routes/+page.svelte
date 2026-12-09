@@ -1,156 +1,67 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { onMount } from "svelte";
+  import * as api from "$lib/api";
+  import { app } from "$lib/state.svelte";
+  import { SceneView } from "$lib/canvas/view";
+  import Canvas from "$lib/components/Canvas.svelte";
+  import Panel from "$lib/components/Panel.svelte";
+  import StatusBar from "$lib/components/StatusBar.svelte";
+  import Toolbar from "$lib/components/Toolbar.svelte";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  const view = new SceneView({
+    select: (id) => (app.selected = id),
+    move: (id, x, y) => app.run(api.moveCell(id, x, y)),
+  });
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+  onMount(() => {
+    app.run(api.getScene());
+  });
+
+  function onKeydown(e: KeyboardEvent) {
+    const t = e.target;
+    if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && app.selected !== null) {
+      e.preventDefault();
+      app.run(api.deleteCells([app.selected]));
+    }
   }
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<svelte:window onkeydown={onKeydown} />
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
-  </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
-
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
-</main>
+<div class="app">
+  <Toolbar {view} />
+  <Canvas {view} />
+  <Panel {view} />
+  <StatusBar />
+</div>
 
 <style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
+  :global(html, body) {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #0e1117;
+    color: #e8ecf4;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    user-select: none;
   }
-
-  a:hover {
-    color: #24c8db;
+  .app {
+    --panel: #151a24;
+    --control: #1f2635;
+    --control-hover: #2a3346;
+    --line: #2e3749;
+    --text: #e8ecf4;
+    --muted: #8d97ab;
+    --accent: #ffd54a;
+    --pos: #3d8bff;
+    --ok: #4cd07d;
+    --warning: #ffcc33;
+    --error: #ff5a66;
+    display: grid;
+    grid-template-columns: 64px 1fr 260px;
+    grid-template-rows: 1fr 32px;
+    height: 100vh;
+    color: var(--text);
   }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
-
 </style>

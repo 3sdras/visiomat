@@ -12,9 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "visiomat",
-        "width": 800,
-        "height": 600
+        "title": "Álgebra Visual",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600
       }
     ],
     "security": {

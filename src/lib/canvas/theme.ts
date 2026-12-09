@@ -1,0 +1,12 @@
+export const theme = {
+  background: 0x0e1117,
+  cellFill: 0x1a2130,
+  cellStroke: 0x5a6a8a,
+  selected: 0xffd54a,
+  pos: 0x3d8bff,
+  neg: 0xff4d5e,
+  text: 0xe8ecf4,
+  pill: 0x273044,
+  tag: 0x8a6d1e,
+  font: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+};
