@@ -1,8 +1,11 @@
 //! Motor: estado canônico, álgebra e roteiros (ESPEC §2–§4). Não depende do Tauri.
 
+#[cfg(test)]
+mod algebra_tests;
 pub mod cell;
 pub mod expr;
 pub mod ops;
+pub mod poly;
 pub mod q;
 pub mod scene;
 pub mod script;

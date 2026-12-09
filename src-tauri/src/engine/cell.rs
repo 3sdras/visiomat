@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use super::expr::{Expr, Op};
+use super::poly::{Degree, Poly};
 use super::q::Q;
 use super::script::Script;
 
@@ -27,11 +28,12 @@ impl Sign {
     }
 }
 
-/// Vale 1/den da célula.
+/// Item de uma célula: ponto (grau 0, vale 1/den) ou caixa x^grau (ESPEC-v2 §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glob {
     pub id: GlobId,
     pub sign: Sign,
+    pub degree: Degree,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +64,7 @@ pub const REMAINDER_TAG: &str = "resto";
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cell {
     pub id: CellId,
-    pub value: Q,
+    pub value: Poly,
     pub expr: Expr,
     pub globs: Vec<Glob>,
     pub x: f64,
@@ -82,6 +84,13 @@ impl Cell {
                 format!("resto de {div} = {r}")
             }
             Some((div, q, _)) => format!("{div} → {q}"),
+            // O resultado de `[x = n]` segue como literal; a substituição fica na história.
+            None if history.op == Some(Op::Subst) => match &history.children[..] {
+                [a, b] => format!("{} = {}", compose(history.op, a, Some(b)), self.value),
+                _ => unreachable!("substituição com número de filhos diferente de 2"),
+            },
+            // `x²` em vez de `x² = x²` (ESPEC-v2 §4.1).
+            None if self.expr.to_string() == self.value.to_string() => self.expr.to_string(),
             None => format!("{} = {}", self.expr, self.value),
         }
     }
@@ -107,7 +116,23 @@ fn division_with_remainder(history: &History) -> Option<(Expr, Q, Q)> {
     if history.op != Some(Op::Div) {
         return None;
     }
-    let (q, r) = a.value.div_euclid_int(b.value);
+    let (av, bv) = (a.value.as_constant()?, b.value.as_constant()?);
+    let (q, r) = av.div_euclid_int(bv);
     let div = Expr::Bin(Op::Div, Box::new(a.expr.clone()), Box::new(b.expr.clone()));
     (r != Q::ZERO).then_some((div, q, r))
+}
+
+/// Expressão da mãe montada com estes filhos. Expoente e valor de x entram pelo valor:
+/// `x³`, `2x + 6 [x = 4]` (ESPEC-v2 §4.1).
+pub fn compose(op: Option<Op>, a: &Cell, b: Option<&Cell>) -> Expr {
+    let a_expr = Box::new(a.expr.clone());
+    match (op, b) {
+        (None, _) => Expr::Neg(a_expr),
+        (Some(op @ (Op::Pow | Op::Subst)), Some(b)) => {
+            let n = b.value.as_constant().unwrap_or(Q::ZERO);
+            Expr::Bin(op, a_expr, Box::new(Expr::Lit(n)))
+        }
+        (Some(op), Some(b)) => Expr::Bin(op, a_expr, Box::new(b.expr.clone())),
+        (Some(_), None) => unreachable!("operação binária sem o segundo operando"),
+    }
 }

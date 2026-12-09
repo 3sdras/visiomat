@@ -1,5 +1,6 @@
 use std::fmt;
 
+use super::poly::superscript;
 use super::q::Q;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,6 +9,10 @@ pub enum Op {
     Sub,
     Mul,
     Div,
+    /// aⁿ (ESPEC-v2 §4).
+    Pow,
+    /// a [x = n].
+    Subst,
 }
 
 impl Op {
@@ -17,6 +22,8 @@ impl Op {
             Op::Sub => "−",
             Op::Mul => "×",
             Op::Div => "÷",
+            Op::Pow => "^",
+            Op::Subst => "x =",
         }
     }
 
@@ -24,6 +31,8 @@ impl Op {
         match self {
             Op::Add | Op::Sub => 1,
             Op::Mul | Op::Div => 2,
+            Op::Pow => 3,
+            Op::Subst => 0,
         }
     }
 }
@@ -31,6 +40,8 @@ impl Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expr {
     Lit(Q),
+    /// A caixa: x.
+    Var,
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
 }
@@ -40,6 +51,7 @@ impl Expr {
     fn operand(&self, parent: Op, right: bool) -> String {
         let wrap = match self {
             Expr::Lit(q) => q.is_negative(),
+            Expr::Var => false,
             Expr::Neg(_) => true,
             Expr::Bin(op, ..) if right => op.precedence() <= parent.precedence(),
             Expr::Bin(op, ..) => op.precedence() < parent.precedence(),
@@ -56,7 +68,23 @@ impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Expr::Lit(q) => write!(f, "{q}"),
+            Expr::Var => write!(f, "x"),
             Expr::Neg(e) => write!(f, "−({e})"),
+            // Expoente e valor de x entram pelo valor (ESPEC-v2 §4.1).
+            Expr::Bin(Op::Pow, base, exp) => {
+                let base = match base.as_ref() {
+                    Expr::Lit(q) if !q.is_negative() => base.to_string(),
+                    Expr::Var => base.to_string(),
+                    _ => format!("({base})"),
+                };
+                match exp.as_ref() {
+                    Expr::Lit(n) if n.is_integer() && n.num >= 0 => {
+                        write!(f, "{base}{}", superscript(n.num.unsigned_abs()))
+                    }
+                    _ => write!(f, "{base} ^ ({exp})"),
+                }
+            }
+            Expr::Bin(Op::Subst, a, n) => write!(f, "{a} [x = {n}]"),
             Expr::Bin(op, l, r) => write!(
                 f,
                 "{} {} {}",

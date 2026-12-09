@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::cell::{Cell, CellId, CellState, Glob, History, REMAINDER_TAG, Sign};
+use super::cell::{Cell, CellId, CellState, Glob, History, REMAINDER_TAG, Sign, compose};
 use super::expr::{Expr, Op};
-use super::ops;
+use super::ops::{self, Module};
+use super::poly::Poly;
 use super::q::Q;
 use super::script::{Script, Step};
 
@@ -39,12 +40,21 @@ pub struct Opened {
 /// inalterada; a camada Tauri (M2) converte isso em `Status` de erro.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    module: Module,
     cells: BTreeMap<CellId, Cell>,
     next_cell: u64,
     next_glob: u64,
 }
 
 impl Scene {
+    /// Cena vazia de um módulo (ESPEC-v2 §2). `Scene::default()` é o módulo Inteiros.
+    pub fn new(module: Module) -> Scene {
+        Scene {
+            module,
+            ..Scene::default()
+        }
+    }
+
     pub fn cell(&self, id: CellId) -> Option<&Cell> {
         self.cells.get(&id)
     }
@@ -99,18 +109,44 @@ impl Scene {
             .map(|_| Glob {
                 id: ops::new_glob_id(&mut self.next_glob),
                 sign,
+                degree: 0,
             })
             .collect();
         let id = self.new_cell_id();
         let state = CellState::Loose;
         let cell = Cell {
             id,
-            value,
+            value: value.into(),
             expr: Expr::Lit(value),
             globs,
             x,
             y,
             state,
+            tag: None,
+        };
+        self.cells.insert(id, cell);
+        Ok(id)
+    }
+
+    /// Célula com uma caixa: x (ESPEC-v2 §6).
+    pub fn create_var(&mut self, x: f64, y: f64) -> Result<CellId, String> {
+        if !self.module.has_boxes() {
+            return Err(ops::ERR_MODULE.into());
+        }
+        let glob = Glob {
+            id: ops::new_glob_id(&mut self.next_glob),
+            sign: Sign::Pos,
+            degree: 1,
+        };
+        let id = self.new_cell_id();
+        let cell = Cell {
+            id,
+            value: Poly::x(),
+            expr: Expr::Var,
+            globs: vec![glob],
+            x,
+            y,
+            state: CellState::Loose,
             tag: None,
         };
         self.cells.insert(id, cell);
@@ -147,15 +183,15 @@ impl Scene {
             return Err(ERR_SAME_CELL.into());
         }
         let (ca, cb) = (self.operand(a)?, self.operand(b)?);
-        ops::compute(op, ca.value, cb.value)?;
-        let expr = Expr::Bin(op, Box::new(ca.expr.clone()), Box::new(cb.expr.clone()));
+        ops::compute(self.module, op, &ca.value, &cb.value)?;
+        let expr = compose(Some(op), ca, Some(cb));
         let (x, y) = (ca.x, ca.y);
         Ok(self.insert_mother(Some(op), vec![a, b], expr, x, y))
     }
 
     pub fn assemble_neg(&mut self, a: CellId) -> Result<CellId, String> {
         let ca = self.operand(a)?;
-        let expr = Expr::Neg(Box::new(ca.expr.clone()));
+        let expr = compose(None, ca, None);
         let (x, y) = (ca.x, ca.y);
         Ok(self.insert_mother(None, vec![a], expr, x, y))
     }
@@ -186,9 +222,9 @@ impl Scene {
         let CellState::Evaluated { history } = &cell.state else {
             return Err(ERR_NO_HISTORY.into());
         };
-        let expr = match (history.op, &history.children[..]) {
-            (None, [a]) => Expr::Neg(Box::new(a.expr.clone())),
-            (Some(op), [a, b]) => Expr::Bin(op, Box::new(a.expr.clone()), Box::new(b.expr.clone())),
+        let expr = match &history.children[..] {
+            [a] => compose(history.op, a, None),
+            [a, b] => compose(history.op, a, Some(b)),
             _ => unreachable!("história com número de filhos incompatível com a operação"),
         };
         // A célula resto guarda a história da divisão, cuja mãe é o quociente.
@@ -198,7 +234,7 @@ impl Scene {
         };
         let mother = Cell {
             id,
-            value: cell.value,
+            value: cell.value.clone(),
             expr,
             globs: vec![],
             x: cell.x,
@@ -222,15 +258,17 @@ impl Scene {
         let (op, child_ids) = self.assembled(mother)?;
         let children: Vec<Cell> = child_ids.iter().map(|id| self.cells[id].clone()).collect();
         let (value, remainder, built) = match (op, &children[..]) {
-            (None, [a]) => (-a.value, None, ops::script_neg(mother, a)),
+            (None, [a]) => (a.value.neg(), None, ops::script_neg(mother, a)),
             (Some(op), [a, b]) => {
-                let out = ops::compute(op, a.value, b.value)?;
+                let out = ops::compute(self.module, op, &a.value, &b.value)?;
                 let rest = out.remainder.map(|_| self.new_cell_id());
                 let built = match op {
                     Op::Add => ops::script_add(mother, a, b, false),
                     Op::Sub => ops::script_add(mother, a, b, true),
                     Op::Mul => ops::script_mul(mother, a, b, &mut self.next_glob),
                     Op::Div => ops::script_div(mother, a, b, rest),
+                    Op::Pow => ops::script_pow(mother, a, b, &mut self.next_glob),
+                    Op::Subst => ops::script_subst(mother, a, b, &mut self.next_glob),
                 };
                 (out.value, out.remainder.zip(rest), built)
             }
@@ -238,11 +276,14 @@ impl Scene {
         };
 
         let mut m = self.cells[&mother].clone();
+        // Quociente com resto e resultado de `[x = n]` seguem como literais (ESPEC §3, ESPEC-v2 §4).
+        if let Some(q) = value.as_constant()
+            && (remainder.is_some() || op == Some(Op::Subst))
+        {
+            m.expr = Expr::Lit(q);
+        }
         m.value = value;
         m.globs = built.result;
-        if remainder.is_some() {
-            m.expr = Expr::Lit(value);
-        }
         let history = History {
             op,
             children,
@@ -256,7 +297,7 @@ impl Scene {
             let globs = built.remainder;
             let rest = Cell {
                 id,
-                value: r,
+                value: r.into(),
                 expr: Expr::Lit(r),
                 globs,
                 x: m.x,
@@ -322,7 +363,7 @@ impl Scene {
         let state = CellState::Assembled { op, children };
         let cell = Cell {
             id,
-            value: Q::ZERO,
+            value: Poly::default(),
             expr,
             globs: vec![],
             x,
@@ -536,13 +577,13 @@ mod tests {
         let CellState::Evaluated { history } = &s.cell(sixteen).unwrap().state else {
             panic!("16 deveria estar avaliada");
         };
-        let values: Vec<Q> = history.children.iter().map(|c| c.value).collect();
+        let values: Vec<Q> = history.children.iter().map(|c| c.value.coef(0)).collect();
         assert_eq!(values, vec![Q::int(8), Q::int(2)]);
 
         let CellState::Evaluated { history } = &history.children[0].state else {
             panic!("8 deveria estar avaliada");
         };
-        let values: Vec<Q> = history.children.iter().map(|c| c.value).collect();
+        let values: Vec<Q> = history.children.iter().map(|c| c.value.coef(0)).collect();
         assert_eq!(values, vec![Q::int(1), Q::int(7)]);
     }
 }

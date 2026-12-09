@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cell::{Glob, GlobId, Sign};
+use super::ops::MAX_DEGREE;
+use super::poly::Degree;
 use super::script::{Script, Step};
 
 /// Glóbulos finais da mãe (Collapse) e da célula resto (Spawn).
@@ -15,7 +17,7 @@ pub struct SimOutcome {
 pub fn simulate(initial: &[Glob], script: &Script) -> Result<SimOutcome, String> {
     let mut sim = Sim::default();
     for g in initial {
-        if sim.alive.insert(g.id, g.sign).is_some() {
+        if sim.alive.insert(g.id, (g.sign, g.degree)).is_some() {
             return Err(format!("glóbulo {:?} repetido no estado inicial", g.id));
         }
     }
@@ -37,6 +39,7 @@ fn referenced(step: &Step) -> Vec<GlobId> {
     match step {
         Step::Wrap { .. } | Step::Spawn { .. } => vec![],
         Step::Flip { globs }
+        | Step::Pack { globs, .. }
         | Step::Merge { globs, .. }
         | Step::Consume { globs }
         | Step::SetAside { globs } => globs.clone(),
@@ -52,12 +55,16 @@ fn referenced(step: &Step) -> Vec<GlobId> {
             .chain(created.iter().copied())
             .collect(),
         Step::Deal { moves } => moves.iter().map(|&(id, _)| id).collect(),
+        Step::Unpack { boxes, .. } => boxes
+            .iter()
+            .flat_map(|(b, created)| std::iter::once(*b).chain(created.iter().copied()))
+            .collect(),
     }
 }
 
 #[derive(Default)]
 struct Sim {
-    alive: BTreeMap<GlobId, Sign>,
+    alive: BTreeMap<GlobId, (Sign, Degree)>,
     gone: BTreeSet<GlobId>,
     groups: u32,
     aside: Vec<GlobId>,
@@ -66,7 +73,7 @@ struct Sim {
 }
 
 impl Sim {
-    fn live(&self, id: GlobId) -> Result<Sign, String> {
+    fn live(&self, id: GlobId) -> Result<(Sign, Degree), String> {
         if self.gone.contains(&id) {
             return Err(format!("glóbulo {id:?} usado depois de sumir"));
         }
@@ -80,6 +87,14 @@ impl Sim {
         ids.iter().try_for_each(|&id| self.live(id).map(|_| ()))
     }
 
+    fn create(&mut self, id: GlobId, item: (Sign, Degree)) -> Result<(), String> {
+        if self.alive.contains_key(&id) || self.gone.contains(&id) {
+            return Err(format!("glóbulo {id:?} criado sobre um id já usado"));
+        }
+        self.alive.insert(id, item);
+        Ok(())
+    }
+
     fn remove(&mut self, id: GlobId) {
         self.alive.remove(&id);
         self.gone.insert(id);
@@ -91,7 +106,7 @@ impl Sim {
             Step::Flip { globs } => {
                 self.live_all(globs)?;
                 for id in globs {
-                    if let Some(sign) = self.alive.get_mut(id) {
+                    if let Some((sign, _)) = self.alive.get_mut(id) {
                         *sign = sign.flipped();
                     }
                 }
@@ -99,8 +114,12 @@ impl Sim {
             Step::Merge { globs, .. } => self.live_all(globs)?,
             Step::Annihilate { pairs } => {
                 for &(p, n) in pairs {
-                    if self.live(p)? == self.live(n)? {
+                    let ((sp, dp), (sn, dn)) = (self.live(p)?, self.live(n)?);
+                    if sp == sn {
                         return Err(format!("{p:?} e {n:?} têm o mesmo sinal"));
+                    }
+                    if dp != dn {
+                        return Err(format!("{p:?} e {n:?} têm graus diferentes"));
                     }
                     self.remove(p);
                     self.remove(n);
@@ -116,11 +135,8 @@ impl Sim {
                     return Err("Clone com origem e cópias de tamanhos diferentes".into());
                 }
                 for (&s, &c) in source.iter().zip(created) {
-                    let sign = self.live(s)?;
-                    if self.alive.contains_key(&c) || self.gone.contains(&c) {
-                        return Err(format!("glóbulo {c:?} criado sobre um id já usado"));
-                    }
-                    self.alive.insert(c, sign);
+                    let item = self.live(s)?;
+                    self.create(c, item)?;
                 }
             }
             Step::Consume { globs } => {
@@ -150,6 +166,36 @@ impl Sim {
                 self.result = Some(result.clone());
             }
             Step::Spawn { .. } => self.spawned.append(&mut self.aside),
+            Step::Pack { globs, by } => {
+                self.live_all(globs)?;
+                for id in globs {
+                    if let Some((_, degree)) = self.alive.get_mut(id) {
+                        *degree += by;
+                        if *degree > MAX_DEGREE {
+                            return Err(format!("glóbulo {id:?} passou do grau {MAX_DEGREE}"));
+                        }
+                    }
+                }
+            }
+            Step::Unpack { boxes, flip } => {
+                // Mesmo x para todas as caixas: todas abrem na mesma quantidade.
+                if let Some((_, first)) = boxes.first()
+                    && boxes.iter().any(|(_, c)| c.len() != first.len())
+                {
+                    return Err("Unpack com caixas abrindo em quantidades diferentes".into());
+                }
+                for (b, created) in boxes {
+                    let (sign, degree) = self.live(*b)?;
+                    if degree == 0 {
+                        return Err(format!("{b:?} é um ponto, não uma caixa"));
+                    }
+                    self.remove(*b);
+                    let sign = if *flip { sign.flipped() } else { sign };
+                    for &c in created {
+                        self.create(c, (sign, degree - 1))?;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -171,7 +217,8 @@ impl Sim {
         }
         let glob = |id: &GlobId| Glob {
             id: *id,
-            sign: self.alive[id],
+            sign: self.alive[id].0,
+            degree: self.alive[id].1,
         };
         Ok(SimOutcome {
             result: result.iter().map(glob).collect(),
@@ -215,6 +262,7 @@ mod tests {
                     Op::Sub => (a - b, 0),
                     Op::Mul => (a * b, 0),
                     Op::Div => (a.div_euclid(b), a.rem_euclid(b)),
+                    Op::Pow | Op::Subst => unreachable!("fora do módulo Inteiros"),
                 };
                 (s.assemble(ca, op, cb).unwrap(), q, r)
             }
@@ -283,6 +331,7 @@ mod tests {
         Glob {
             id: GlobId(id),
             sign,
+            degree: 0,
         }
     }
 

@@ -1,19 +1,55 @@
-//! Regras das operações (ESPEC §3) e geração de roteiros (ESPEC §4.2).
+//! Regras das operações (ESPEC §3, ESPEC-v2 §4) e geração de roteiros (ESPEC §4.2, ESPEC-v2 §5).
+
+use std::collections::BTreeMap;
 
 use super::cell::{Cell, CellId, Glob, GlobId, Sign};
 use super::expr::Op;
+use super::poly::{Degree, Poly};
 use super::q::Q;
 use super::script::{Script, Step};
 
 pub const MAX_ABS_VALUE: u64 = 999;
+/// Itens vivos em qualquer momento de um roteiro que cria itens (×, aⁿ, x = n).
+pub const MAX_ITEMS: u64 = 999;
+pub const MAX_DEGREE: Degree = 9;
+pub const MAX_BOXES: u64 = 99;
+
 pub const ERR_TOO_BIG: &str = "valor grande demais para visualizar";
 pub const ERR_DIV_ZERO: &str = "não existe divisão por zero";
 pub const ERR_DIV_NATURAL: &str = "v1: divisão só com naturais";
+pub const ERR_DEGREE: &str = "grau grande demais (máximo 9)";
+pub const ERR_BOXES: &str = "caixas demais para visualizar";
+pub const ERR_MODULE: &str = "não disponível neste módulo";
+pub const ERR_DIV_BY_NUMBER: &str = "v2: só divide por número";
+pub const ERR_DIV_POSITIVE: &str = "v2: divisor tem que ser positivo";
+pub const ERR_DIV_UNEVEN: &str = "só divide quando cada parte se reparte igualmente";
+pub const ERR_DIV_REMAINDER: &str = "divisão com resto só com naturais";
+pub const ERR_EXP_RANGE: &str = "v2: expoente de 1 a 9";
+pub const ERR_EXP_NUMBER: &str = "o expoente tem que ser um número";
+pub const ERR_SUBST_NUMBER: &str = "x só pode valer um número";
+pub const ERR_NO_BOX: &str = "não há caixa para abrir";
+
+/// Módulo da cena (ESPEC-v2 §2): decide quais operações valem.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Module {
+    #[default]
+    Integers,
+    Algebra,
+    Mystery,
+    Fractions,
+}
+
+impl Module {
+    /// Caixas, potência e `x = n`.
+    pub fn has_boxes(self) -> bool {
+        matches!(self, Module::Algebra | Module::Mystery)
+    }
+}
 
 /// Resultado de uma operação; `remainder` só existe quando a divisão deixa resto > 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
-    pub value: Q,
+    pub value: Poly,
     pub remainder: Option<Q>,
 }
 
@@ -25,28 +61,123 @@ pub fn check_limit(v: Q) -> Result<Q, String> {
     }
 }
 
-pub fn compute(op: Op, a: Q, b: Q) -> Result<Outcome, String> {
+/// Limites de uma célula simplificada (ESPEC-v2 §3).
+pub fn check_poly(p: Poly) -> Result<Poly, String> {
+    if p.degree() > MAX_DEGREE {
+        return Err(ERR_DEGREE.into());
+    }
+    for (d, q) in p.terms() {
+        if d > 0 && q.num.unsigned_abs() > MAX_BOXES {
+            return Err(ERR_BOXES.into());
+        }
+    }
+    check_limit(p.coef(0))?;
+    Ok(p)
+}
+
+fn check_items(n: u64) -> Result<(), String> {
+    if n > MAX_ITEMS {
+        Err(ERR_TOO_BIG.into())
+    } else {
+        Ok(())
+    }
+}
+
+pub fn compute(module: Module, op: Op, a: &Poly, b: &Poly) -> Result<Outcome, String> {
     let value = match op {
         Op::Add => a.checked_add(b),
-        Op::Sub => a.checked_sub(b),
-        Op::Mul => a.checked_mul(b),
-        Op::Div => {
-            if b == Q::ZERO {
-                return Err(ERR_DIV_ZERO.into());
-            }
-            if a.is_negative() || b.is_negative() || !a.is_integer() || !b.is_integer() {
-                return Err(ERR_DIV_NATURAL.into());
-            }
-            let (q, r) = a.div_euclid_int(b);
-            return Ok(Outcome {
-                value: q,
-                remainder: (r != Q::ZERO).then_some(r),
-            });
+        Op::Sub => a.checked_add(&b.neg()),
+        Op::Mul => {
+            // Uma cópia de A por item de B, antes de qualquer aniquilação.
+            check_items(a.items().saturating_mul(b.items()))?;
+            a.checked_mul(b)
         }
+        Op::Div => return divide(module, a, b),
+        Op::Pow if module.has_boxes() => return power(a, b),
+        Op::Subst if module.has_boxes() => return substitute(a, b),
+        Op::Pow | Op::Subst => return Err(ERR_MODULE.into()),
     };
-    let value = check_limit(value.ok_or(ERR_TOO_BIG)?)?;
     Ok(Outcome {
-        value,
+        value: check_poly(value.ok_or(ERR_TOO_BIG)?)?,
+        remainder: None,
+    })
+}
+
+fn divide(module: Module, a: &Poly, b: &Poly) -> Result<Outcome, String> {
+    if !module.has_boxes() {
+        // v1: só naturais, com resto.
+        let (av, bv) = (a.coef(0), b.coef(0));
+        if bv == Q::ZERO {
+            return Err(ERR_DIV_ZERO.into());
+        }
+        if av.is_negative() || bv.is_negative() || !av.is_integer() || !bv.is_integer() {
+            return Err(ERR_DIV_NATURAL.into());
+        }
+        return Ok(euclid(av, bv));
+    }
+    let k = b.as_constant().ok_or(ERR_DIV_BY_NUMBER)?;
+    if k == Q::ZERO {
+        return Err(ERR_DIV_ZERO.into());
+    }
+    if k.is_negative() {
+        return Err(ERR_DIV_POSITIVE.into());
+    }
+    match a.as_constant() {
+        Some(av) if !av.is_negative() => Ok(euclid(av, k)),
+        Some(_) => Ok(Outcome {
+            value: a.div_exact(k.num).ok_or(ERR_DIV_REMAINDER)?,
+            remainder: None,
+        }),
+        None => Ok(Outcome {
+            value: a.div_exact(k.num).ok_or(ERR_DIV_UNEVEN)?,
+            remainder: None,
+        }),
+    }
+}
+
+fn euclid(a: Q, b: Q) -> Outcome {
+    let (q, r) = a.div_euclid_int(b);
+    Outcome {
+        value: q.into(),
+        remainder: (r != Q::ZERO).then_some(r),
+    }
+}
+
+/// aⁿ: n − 1 cópias de A e n − 1 multiplicações; os limites valem em cada uma.
+fn power(a: &Poly, b: &Poly) -> Result<Outcome, String> {
+    let n = b.as_constant().ok_or(ERR_EXP_NUMBER)?;
+    if !n.is_integer() || !(1..=9).contains(&n.num) {
+        return Err(ERR_EXP_RANGE.into());
+    }
+    check_items(a.items() * n.num.unsigned_abs())?;
+    let mut acc = a.clone();
+    for _ in 1..n.num {
+        check_items(acc.items().saturating_mul(a.items()))?;
+        acc = check_poly(acc.checked_mul(a).ok_or(ERR_TOO_BIG)?)?;
+    }
+    Ok(Outcome {
+        value: acc,
+        remainder: None,
+    })
+}
+
+/// a [x = n]: as caixas abrem grau a grau; os itens vivos não passam de 999 em nenhuma abertura.
+fn substitute(a: &Poly, b: &Poly) -> Result<Outcome, String> {
+    let n = b.as_constant().ok_or(ERR_SUBST_NUMBER)?;
+    if !a.has_boxes() {
+        return Err(ERR_NO_BOX.into());
+    }
+    let mut net: BTreeMap<Degree, i64> = a.terms().map(|(d, q)| (d, q.num)).collect();
+    for d in (1..=a.degree()).rev() {
+        let boxes = net.remove(&d).unwrap_or(0);
+        let created = boxes.unsigned_abs().saturating_mul(n.num.unsigned_abs());
+        let others: u64 = net.values().map(|c| c.unsigned_abs()).sum();
+        check_items(others.saturating_add(created))?;
+        *net.entry(d - 1).or_default() += boxes * n.num;
+    }
+    let value = a.eval(n).ok_or(ERR_TOO_BIG)?;
+    Ok(Outcome {
+        value: check_poly(value.into())?,
         remainder: None,
     })
 }
@@ -73,6 +204,32 @@ fn flip_all(globs: &mut [Glob]) {
     }
 }
 
+/// Pares azul/vermelho do mesmo grau e os itens que sobram, na ordem de chegada.
+fn annihilation(items: &[Glob]) -> (Vec<(GlobId, GlobId)>, Vec<Glob>) {
+    let mut by_degree: BTreeMap<Degree, (Vec<Glob>, Vec<Glob>)> = BTreeMap::new();
+    for g in items {
+        let (pos, neg) = by_degree.entry(g.degree).or_default();
+        (if g.sign == Sign::Pos { pos } else { neg }).push(*g);
+    }
+    let mut pairs = Vec::new();
+    let mut rest = Vec::new();
+    for (pos, neg) in by_degree.values() {
+        let n = pos.len().min(neg.len());
+        pairs.extend(pos.iter().zip(neg).map(|(p, q)| (p.id, q.id)));
+        rest.extend(pos[n..].iter().chain(&neg[n..]));
+    }
+    (pairs, rest)
+}
+
+/// Fase de aniquilação, se houver pares; devolve os que sobram.
+fn annihilate(script: &mut Script, items: &[Glob]) -> Vec<Glob> {
+    let (pairs, rest) = annihilation(items);
+    if !pairs.is_empty() {
+        script.push(vec![Step::Annihilate { pairs }]);
+    }
+    rest
+}
+
 /// `+` e `−` (soma com o oposto).
 pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool) -> Built {
     let mut script = vec![vec![Step::Wrap {
@@ -90,18 +247,8 @@ pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool) -> Built {
             into: a.id,
         }]);
     }
-    let (pos, neg): (Vec<Glob>, Vec<Glob>) = a
-        .globs
-        .iter()
-        .copied()
-        .chain(moved)
-        .partition(|g| g.sign == Sign::Pos);
-    let n = pos.len().min(neg.len());
-    if n > 0 {
-        let pairs = pos.iter().zip(&neg).map(|(p, q)| (p.id, q.id)).collect();
-        script.push(vec![Step::Annihilate { pairs }]);
-    }
-    let result: Vec<Glob> = pos[n..].iter().chain(&neg[n..]).copied().collect();
+    let all: Vec<Glob> = a.globs.iter().copied().chain(moved).collect();
+    let result = annihilate(&mut script, &all);
     script.push(vec![Step::Collapse {
         mother,
         result: ids(&result),
@@ -137,20 +284,108 @@ pub fn script_neg(mother: CellId, a: &Cell) -> Built {
     }
 }
 
+/// Distributiva dentro da mãe (ESPEC-v2 §5.2): cada item de `by` copia todos os itens de
+/// `items`; as cópias de itens negativos viram, as de caixas ganham embrulho; depois juntam
+/// na mãe e os opostos do mesmo grau se anulam. Devolve os itens que sobram.
+fn distribute(
+    script: &mut Script,
+    mother: CellId,
+    items: &[Glob],
+    by: &[Glob],
+    next_glob: &mut u64,
+) -> Vec<Glob> {
+    let mut copies: Vec<(Glob, Vec<Glob>)> = Vec::new();
+    if !items.is_empty() {
+        for trigger in by {
+            let created: Vec<Glob> = items
+                .iter()
+                .map(|g| Glob {
+                    id: new_glob_id(next_glob),
+                    ..*g
+                })
+                .collect();
+            script.push(vec![Step::Clone {
+                trigger: trigger.id,
+                source: ids(items),
+                created: ids(&created),
+            }]);
+            copies.push((*trigger, created));
+        }
+    }
+    let used: Vec<GlobId> = items.iter().chain(by).map(|g| g.id).collect();
+    if !used.is_empty() {
+        script.push(vec![Step::Consume { globs: used }]);
+    }
+    if copies.is_empty() {
+        return vec![];
+    }
+    let flipped: Vec<GlobId> = copies
+        .iter_mut()
+        .filter(|(t, _)| t.sign == Sign::Neg)
+        .flat_map(|(_, created)| {
+            flip_all(created);
+            ids(created)
+        })
+        .collect();
+    if !flipped.is_empty() {
+        script.push(vec![Step::Flip { globs: flipped }]);
+    }
+    let mut packs: BTreeMap<Degree, Vec<GlobId>> = BTreeMap::new();
+    for (t, created) in copies.iter_mut().filter(|(t, _)| t.degree > 0) {
+        for g in created.iter_mut() {
+            g.degree += t.degree;
+        }
+        packs.entry(t.degree).or_default().extend(ids(created));
+    }
+    if !packs.is_empty() {
+        script.push(
+            packs
+                .into_iter()
+                .map(|(by, globs)| Step::Pack { globs, by })
+                .collect(),
+        );
+    }
+    let all: Vec<Glob> = copies.into_iter().flat_map(|(_, c)| c).collect();
+    script.push(vec![Step::Merge {
+        globs: ids(&all),
+        into: mother,
+    }]);
+    annihilate(script, &all)
+}
+
 pub fn script_mul(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> Built {
     let mut script = vec![vec![Step::Wrap {
         mother,
         children: vec![a.id, b.id],
     }]];
-    let mut copies = Vec::new();
+    let result = distribute(&mut script, mother, &a.globs, &b.globs, next_glob);
+    script.push(vec![Step::Collapse {
+        mother,
+        result: ids(&result),
+    }]);
+    Built {
+        script,
+        result,
+        remainder: vec![],
+    }
+}
+
+/// aⁿ: cada ponto do expoente além do primeiro faz uma cópia de A; depois o resultado
+/// acumulado multiplica cada cópia em sequência (ESPEC-v2 §5.2). `compute` garantiu 1 ≤ n ≤ 9.
+pub fn script_pow(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> Built {
+    let mut script = vec![vec![Step::Wrap {
+        mother,
+        children: vec![a.id, b.id],
+    }]];
+    let mut factors = Vec::new();
     if !a.globs.is_empty() {
-        for trigger in &b.globs {
+        for trigger in &b.globs[1..] {
             let created: Vec<Glob> = a
                 .globs
                 .iter()
                 .map(|g| Glob {
                     id: new_glob_id(next_glob),
-                    sign: g.sign,
+                    ..*g
                 })
                 .collect();
             script.push(vec![Step::Clone {
@@ -158,37 +393,30 @@ pub fn script_mul(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> Bu
                 source: ids(&a.globs),
                 created: ids(&created),
             }]);
-            copies.extend(created);
+            factors.push(created);
         }
     }
-    let used: Vec<GlobId> = a.globs.iter().chain(&b.globs).map(|g| g.id).collect();
-    if !used.is_empty() {
-        script.push(vec![Step::Consume { globs: used }]);
-    }
-    if !copies.is_empty() {
-        if b.value.is_negative() {
-            script.push(vec![Step::Flip {
-                globs: ids(&copies),
-            }]);
-            flip_all(&mut copies);
-        }
-        script.push(vec![Step::Merge {
-            globs: ids(&copies),
-            into: mother,
-        }]);
+    script.push(vec![Step::Consume {
+        globs: ids(&b.globs),
+    }]);
+    let mut acc = a.globs.clone();
+    for factor in factors {
+        acc = distribute(&mut script, mother, &acc, &factor, next_glob);
     }
     script.push(vec![Step::Collapse {
         mother,
-        result: ids(&copies),
+        result: ids(&acc),
     }]);
     Built {
         script,
-        result: copies,
+        result: acc,
         remainder: vec![],
     }
 }
 
-/// Divisão partitiva; `compute` já garantiu a ≥ 0 e b > 0. `rest` é a célula resto, se r > 0.
+/// Divisão partitiva; `compute` já garantiu b > 0 e que só sobra resto em divisão de naturais.
+/// Reparte do maior grau para o menor; cada rodada leva b itens do mesmo grau e sinal.
+/// `rest` é a célula resto, se r > 0.
 pub fn script_div(mother: CellId, a: &Cell, b: &Cell, rest: Option<CellId>) -> Built {
     let k = b.globs.len();
     let mut script = vec![
@@ -200,20 +428,28 @@ pub fn script_div(mother: CellId, a: &Cell, b: &Cell, rest: Option<CellId>) -> B
             markers: ids(&b.globs),
         }],
     ];
-    let mut groups: Vec<Vec<Glob>> = vec![Vec::new(); k];
-    let mut rounds = a.globs.chunks_exact(k);
-    for round in rounds.by_ref() {
-        let moves = round
-            .iter()
-            .enumerate()
-            .map(|(i, g)| (g.id, i as u32))
-            .collect();
-        script.push(vec![Step::Deal { moves }]);
-        for (group, g) in groups.iter_mut().zip(round) {
-            group.push(*g);
-        }
+    let mut kinds: BTreeMap<(std::cmp::Reverse<Degree>, bool), Vec<Glob>> = BTreeMap::new();
+    for g in &a.globs {
+        let key = (std::cmp::Reverse(g.degree), g.sign == Sign::Neg);
+        kinds.entry(key).or_default().push(*g);
     }
-    let aside = rounds.remainder().to_vec();
+    let mut groups: Vec<Vec<Glob>> = vec![Vec::new(); k];
+    let mut aside = Vec::new();
+    for items in kinds.values() {
+        let mut rounds = items.chunks_exact(k);
+        for round in rounds.by_ref() {
+            let moves = round
+                .iter()
+                .enumerate()
+                .map(|(i, g)| (g.id, i as u32))
+                .collect();
+            script.push(vec![Step::Deal { moves }]);
+            for (group, g) in groups.iter_mut().zip(round) {
+                group.push(*g);
+            }
+        }
+        aside.extend_from_slice(rounds.remainder());
+    }
     if !aside.is_empty() {
         script.push(vec![Step::SetAside { globs: ids(&aside) }]);
     }
@@ -238,5 +474,54 @@ pub fn script_div(mother: CellId, a: &Cell, b: &Cell, rest: Option<CellId>) -> B
         script,
         result,
         remainder: aside,
+    }
+}
+
+/// a [x = n]: B some (vira a informação "x = n"); as caixas abrem do maior grau para o menor,
+/// cada uma em |n| itens de um grau abaixo, e os opostos do grau novo se anulam a cada abertura.
+pub fn script_subst(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> Built {
+    let n = b.value.coef(0).num;
+    let mut script = vec![vec![Step::Wrap {
+        mother,
+        children: vec![a.id, b.id],
+    }]];
+    if !b.globs.is_empty() {
+        script.push(vec![Step::Consume {
+            globs: ids(&b.globs),
+        }]);
+    }
+    let mut items = a.globs.clone();
+    for d in (1..=a.value.degree()).rev() {
+        let (boxes, mut kept): (Vec<Glob>, Vec<Glob>) =
+            items.into_iter().partition(|g| g.degree == d);
+        let mut unpacked = Vec::new();
+        for g in &boxes {
+            let sign = if n < 0 { g.sign.flipped() } else { g.sign };
+            let created: Vec<Glob> = (0..n.unsigned_abs())
+                .map(|_| Glob {
+                    id: new_glob_id(next_glob),
+                    sign,
+                    degree: d - 1,
+                })
+                .collect();
+            unpacked.push((g.id, ids(&created)));
+            kept.extend(created);
+        }
+        if !unpacked.is_empty() {
+            script.push(vec![Step::Unpack {
+                boxes: unpacked,
+                flip: n < 0,
+            }]);
+        }
+        items = annihilate(&mut script, &kept);
+    }
+    script.push(vec![Step::Collapse {
+        mother,
+        result: ids(&items),
+    }]);
+    Built {
+        script,
+        result: items,
+        remainder: vec![],
     }
 }

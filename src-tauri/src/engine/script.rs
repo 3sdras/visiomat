@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use super::cell::{CellId, GlobId};
+use super::poly::Degree;
 
 /// Passos de uma fase rodam em paralelo; fases rodam em sequência (ESPEC §4.1).
 pub type Phase = Vec<Step>;
@@ -54,5 +55,16 @@ pub enum Step {
     /// Célula resto, formada pelos glóbulos separados.
     Spawn {
         cell: CellId,
+    },
+    /// Embrulha de novo: o grau dos itens sobe `by` (ESPEC-v2 §5.1).
+    Pack {
+        globs: Vec<GlobId>,
+        by: Degree,
+    },
+    /// Cada caixa abre em itens de um grau abaixo: (caixa, itens criados). Os itens têm o
+    /// sinal da caixa, trocado se `flip` (x negativo).
+    Unpack {
+        boxes: Vec<(GlobId, Vec<GlobId>)>,
+        flip: bool,
     },
 }

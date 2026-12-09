@@ -30,6 +30,8 @@ pub enum OpDto {
     Sub,
     Mul,
     Div,
+    Pow,
+    Subst,
 }
 
 impl From<OpDto> for Op {
@@ -39,6 +41,8 @@ impl From<OpDto> for Op {
             OpDto::Sub => Op::Sub,
             OpDto::Mul => Op::Mul,
             OpDto::Div => Op::Div,
+            OpDto::Pow => Op::Pow,
+            OpDto::Subst => Op::Subst,
         }
     }
 }
@@ -55,6 +59,8 @@ pub enum LevelDto {
 pub struct GlobDto {
     pub id: u64,
     pub sign: SignDto,
+    /// 0 = ponto; ≥ 1 = caixa x^grau (ESPEC-v2 §3).
+    pub degree: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -123,6 +129,7 @@ impl CellDto {
                     Sign::Pos => SignDto::Pos,
                     Sign::Neg => SignDto::Neg,
                 },
+                degree: g.degree,
             })
             .collect();
         CellDto {

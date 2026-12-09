@@ -43,8 +43,10 @@ pub struct Cell { pub value: Poly, /* demais campos como na v1 */ }
 - Coeficientes inteiros nos módulos Inteiros, Álgebra e Caixa-mistério (`Q` com den = 1); frações só no módulo
   Frações.
 - Limites (erro com a cena inalterada): grau ≤ 9 → "grau grande demais (máximo 9)"; |coeficiente| ≤ 99 em cada grau
-  ≥ 1 → "caixas demais para visualizar"; pontos ≤ 999, como na v1. Em qualquer passo intermediário de um roteiro, no
-  máximo 999 itens.
+  ≥ 1 → "caixas demais para visualizar"; pontos ≤ 999, como na v1. Nos roteiros que criam itens (×, aⁿ, `[x = n]`),
+  no máximo 999 itens vivos em qualquer passo → "valor grande demais para visualizar". Exemplo: `(x + 31)(x − 31)` dá
+  erro porque nascem 32 × 32 cópias, embora `x² − 961` caiba. Soma e subtração seguem a v1, que só limita o resultado.
+- Fora dos módulos com caixas, `x`, potência e `[x = n]` dão erro "não disponível neste módulo".
 
 ## 4. Operações no módulo Álgebra
 | Op | Regra | Erro |
@@ -52,7 +54,7 @@ pub struct Cell { pub value: Poly, /* demais campos como na v1 */ }
 | a + b, a − b, −a | soma termo a termo | — |
 | a × b | distributiva: cada item de B multiplica todos os itens de A | — |
 | aⁿ | a × a × … × a; n é uma célula só de pontos, 1 ≤ n ≤ 9 | n fora de 1..=9 → "v2: expoente de 1 a 9"; n com caixa → "o expoente tem que ser um número" |
-| a ÷ b | b só de pontos, b > 0. Sem caixas em A: como na v1 (resto), mas aceita a < 0 quando a divisão é exata. Com caixas em A: cada coeficiente tem que ser múltiplo de b | b = 0; b com caixa → "v2: só divide por número"; b < 0 → "v2: divisor tem que ser positivo"; coeficiente não múltiplo → "só divide quando cada parte se reparte igualmente" |
+| a ÷ b | b só de pontos, b > 0. Sem caixas em A: como na v1 (resto), mas aceita a < 0 quando a divisão é exata. Com caixas em A: cada coeficiente tem que ser múltiplo de b | b = 0; b com caixa → "v2: só divide por número"; b < 0 → "v2: divisor tem que ser positivo"; a < 0 sem caixas e com resto → "divisão com resto só com naturais"; coeficiente não múltiplo → "só divide quando cada parte se reparte igualmente" |
 | a [x = n] | substitui x por n em A; n é uma célula só de pontos (pode ser negativa ou 0) | n com caixa → "x só pode valer um número"; A sem caixas → "não há caixa para abrir" |
 
 - O resultado de `[x = n]` entra nas contas seguintes como literal, como o quociente na v1; a substituição continua
@@ -62,22 +64,23 @@ pub struct Cell { pub value: Poly, /* demais campos como na v1 */ }
 ### 4.1 Formatação
 - Polinômio, do maior para o menor grau: `2x² − 3x + 1`; coeficiente 1 omitido (`x`, `−x²`); zero → `0`.
 - Potência com expoente sobrescrito: `x²`, `(x + 1)²`, `2³`, `(−2)²`. Base composta ou negativa vai entre parênteses.
+  O expoente e o n de `[x = n]` entram pelo valor: se vieram de uma conta, ela fica na história do operando.
 - Expressão: `×` explícito entre fatores (`2 × (x + 3)`); a juxtaposição (`2x`) só aparece no valor.
 - Substituição: `<expr de A> [x = n]`. Exemplo: `2 × (x + 3) [x = 4] = 14`.
-- Rótulo da célula avaliada: `<expr> = <valor>`, como na v1. Se os dois textos forem iguais (célula `x` solta),
-  mostra só um.
+- Rótulo da célula avaliada: `<expr> = <valor>`, como na v1. Se os dois textos forem iguais (`x²` avaliado a partir
+  de `x` e 2), mostra só um.
 - Testes obrigatórios: `x + x = 2x`; `x − x = 0`; `2 × (x + 3) = 2x + 6`; `(x + 1) × (x − 1) = x² − 1`;
-  `x × x × x = x³` (avaliado em dois passos); `(x + 1)² = x² + 2x + 1`; `(2x + 6) ÷ 2 = x + 3`;
+  `x × x × x = x³` (avaliado em dois passos); `(x + 1)² = x² + 2x + 1`; `(2 × x + 6) ÷ 2 = x + 3`;
   `2 × (x + 3) [x = 4] = 14`; `x² [x = −3] = 9`.
 
 ## 5. Roteiros (v2)
 ### 5.1 Passos novos
 ```rust
 Step::Pack   { globs: Vec<GlobId>, by: Degree }                 // embrulha de novo: grau sobe `by`
-Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)> }              // cada caixa abre em itens de um grau abaixo
+Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa abre em itens de um grau abaixo
 ```
-- No `Unpack`, cada caixa some e no lugar dela nascem |n| itens de grau − 1, com sinal = sinal da caixa × sinal de n.
-  Com n = 0, a lista de criados é vazia.
+- No `Unpack`, cada caixa some e no lugar dela nascem |n| itens de grau − 1, com o sinal da caixa, trocado se `flip`
+  (n < 0). Com n = 0, a lista de criados é vazia. Todas as caixas de um mesmo `Unpack` abrem na mesma quantidade.
 - Os passos da v1 não mudam, mas agora valem para itens de qualquer grau. `Clone` copia o grau da origem. `Annihilate`
   só junta pares de mesmo grau e sinais opostos.
 
@@ -109,9 +112,9 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)> }              // cada caixa ab
 - **[x = n]**:
   1. `Wrap`;
   2. `Consume` (pontos de B);
-  3. para cada grau, do maior até 1, uma fase `Unpack` com todas as caixas daquele grau;
-  4. `Annihilate`, se houver;
-  5. `Collapse`.
+  3. para cada grau, do maior até 1, uma fase `Unpack` com todas as caixas daquele grau, seguida de `Annihilate` dos
+     pares que a abertura formou, se houver (em `x² − 2x [x = 2]`, as caixas x se anulam antes de virar pontos);
+  4. `Collapse`.
 
 ### 5.3 Invariantes (cargo test)
 - `simulate` passa a acompanhar o grau de cada item. O multiset final (id, sinal, grau) é idêntico aos `globs` da célula

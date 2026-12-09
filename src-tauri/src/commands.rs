@@ -201,10 +201,11 @@ mod tests {
 
     #[test]
     fn op_comes_from_front_as_lowercase_name() {
-        let ops: Vec<OpDto> = serde_json::from_str(r#"["add","sub","mul","div"]"#).unwrap();
+        let ops: Vec<OpDto> =
+            serde_json::from_str(r#"["add","sub","mul","div","pow","subst"]"#).unwrap();
         let ops: Vec<Op> = ops.into_iter().map(Op::from).collect();
-        assert_eq!(ops, vec![Op::Add, Op::Sub, Op::Mul, Op::Div]);
-        assert!(serde_json::from_str::<OpDto>(r#""pow""#).is_err());
+        assert_eq!(ops, vec![Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Pow, Op::Subst]);
+        assert!(serde_json::from_str::<OpDto>(r#""mod""#).is_err());
     }
 
     #[test]
