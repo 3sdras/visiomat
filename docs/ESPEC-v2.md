@@ -154,7 +154,9 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
     lado com reticências, porque a quantidade é desconhecida. Uma caixa cujo valor é conhecido (ao reabrir uma
     `[x = n]` ou no Caixa-mistério depois de revelar) mostra os pontos.
 
-  As transições entre os níveis são suaves, sem salto.
+  As transições entre os níveis são suaves, sem salto: cada caixa tem os três desenhos empilhados, e o de cima
+  esmaece entre 20 e 28 px (bloco → fechada) e entre 88 e 104 px (fechada → aberta), acompanhando a câmera quadro
+  a quadro. Os pontos não mudam. Durante uma reação, as caixas ficam no nível do momento do `=`.
 - Painel direito e barra de status como na v1, com o valor formatado.
 
 ## 8. Equações — balança (M12; detalhar no início do marco)

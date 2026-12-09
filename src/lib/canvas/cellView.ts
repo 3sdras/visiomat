@@ -1,8 +1,8 @@
-import { Container, Graphics, Sprite, Text } from "pixi.js";
+import { Container, Graphics, Text } from "pixi.js";
 import type { CellDto } from "../types";
-import type { GlobArt } from "./art";
+import { Item, type GlobArt } from "./art";
 import { dashedRoundRect } from "./dash";
-import { cellLayout, motherLayout, type Slot } from "./layout";
+import { BOX, cellLayout, motherLayout, type Slot } from "./layout";
 import { theme } from "./theme";
 
 export type Highlight = "none" | "picked" | "candidate";
@@ -41,7 +41,9 @@ export class CellView {
   height = 0;
   private body = new Graphics();
   private globLayer = new Container();
-  private sprites = new Map<number, Sprite>();
+  private sprites = new Map<number, Item>();
+  /** Lado da caixa na tela, em px (zoom semântico). */
+  private boxPx = BOX;
   private childLayer = new Container();
   private childViews = new Map<number, CellView>();
   private opText = new Text({ text: "", style: { ...textStyle(30), fontWeight: "bold" } });
@@ -123,6 +125,13 @@ export class CellView {
     for (const v of this.childViews.values()) v.setResolution(resolution);
   }
 
+  /** Zoom semântico: cada caixa escolhe o nível de detalhe pelo seu tamanho na tela. */
+  setBoxSize(px: number) {
+    this.boxPx = px;
+    for (const s of this.sprites.values()) s.setSize(px);
+    for (const v of this.childViews.values()) v.setBoxSize(px);
+  }
+
   destroy() {
     this.container.destroy({ children: true });
   }
@@ -147,12 +156,12 @@ export class CellView {
       if (!layout.shown[i]) return;
       let sprite = this.sprites.get(g.id);
       if (!sprite) {
-        sprite = new Sprite();
-        sprite.anchor.set(0.5);
+        sprite = new Item(this.art);
+        sprite.setSize(this.boxPx);
         this.sprites.set(g.id, sprite);
         this.globLayer.addChild(sprite);
       }
-      sprite.texture = this.art.get(g.sign, g.degree);
+      sprite.set(g.sign, g.degree);
       sprite.position.set(layout.slots[i].x, layout.slots[i].y);
       // Esmaecida: só a faixa de pontos.
       sprite.alpha = layout.faded && g.degree === 0 ? 0.3 : 1;
@@ -181,6 +190,7 @@ export class CellView {
       if (!v) {
         v = new CellView(this.art, false);
         v.setResolution(this.resolution);
+        v.setBoxSize(this.boxPx);
         this.childViews.set(kid.id, v);
         this.childLayer.addChild(v.container);
       }

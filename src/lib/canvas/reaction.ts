@@ -4,7 +4,7 @@
 import { gsap } from "gsap";
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import type { CellDto, Script, Sign, Step } from "../types";
-import type { GlobArt } from "./art";
+import type { Detail, GlobArt } from "./art";
 import type { MotherSnapshot } from "./cellView";
 import { dashedRoundRect } from "./dash";
 import { BOX, cellLayout, dots, type Slot } from "./layout";
@@ -147,6 +147,8 @@ export class Reaction {
     script: Script,
     private rest: RestTarget | null,
     resolution: number,
+    /** Nível de detalhe das caixas, fixo durante a reação (o do momento do `=`). */
+    private detail: Detail,
   ) {
     this.phases = chunk(script);
     this.d = this.phases.length > 12 ? 0.35 : 0.5;
@@ -401,7 +403,7 @@ export class Reaction {
   }
 
   private texture(id: number) {
-    return this.art.get(this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0);
+    return this.art.get(this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0, this.detail);
   }
 
   private degrees(ids: number[]) {

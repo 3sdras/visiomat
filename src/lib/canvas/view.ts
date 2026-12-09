@@ -3,9 +3,9 @@ import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
 import type { CellDto, OpenedDto, Script, Step } from "../types";
 import { Camera, type View } from "./camera";
-import { GlobArt } from "./art";
+import { GlobArt, detailAt } from "./art";
 import { CellView, type Highlight } from "./cellView";
-import { LABEL_SPACE, cellLayout, dots } from "./layout";
+import { BOX, LABEL_SPACE, cellLayout, dots } from "./layout";
 import { Reaction, type RestTarget } from "./reaction";
 import { theme } from "./theme";
 
@@ -57,6 +57,8 @@ export class SceneView {
   private world = new Container();
   private camera: Camera | null = null;
   private art: GlobArt | null = null;
+  /** Lado da caixa na tela, em px: acompanha a câmera quadro a quadro (zoom semântico). */
+  private boxPx = BOX;
   private views = new Map<number, CellView>();
   private cells: CellDto[] = [];
   private picked: number | null = null;
@@ -106,6 +108,7 @@ export class SceneView {
     app.stage.on("pointerdown", (e) => this.onBackgroundDown(e));
     this.camera = new Camera(this.world, () => app.screen, () => this.onScale());
     this.camera.reset(false);
+    app.ticker.add(this.onTick);
 
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("pointermove", this.onPointerMove);
@@ -177,6 +180,7 @@ export class SceneView {
       script,
       rest,
       this.textResolution(),
+      detailAt(this.boxPx),
     );
     reaction.container.position.copyFrom(origin);
     view.container.visible = false;
@@ -202,6 +206,7 @@ export class SceneView {
     const byId = new Map(opened.children.map((c) => [c.id, c]));
     const view = new CellView(this.art);
     view.setResolution(this.textResolution());
+    view.setBoxSize(this.boxPx);
     view.update(opened.mother, true, (id) => byId.get(id));
     view.container.position.copyFrom(anchor.container.position);
     view.container.on("pointerdown", (e) => this.onIsoDown(e));
@@ -231,6 +236,7 @@ export class SceneView {
       iso.opened.script,
       restTarget(iso.opened.script),
       this.textResolution(),
+      detailAt(this.boxPx),
     );
     reaction.container.position.copyFrom(iso.view.container.position);
     this.prepare(reaction);
@@ -427,6 +433,7 @@ export class SceneView {
       if (!view) {
         view = new CellView(this.art);
         view.setResolution(this.textResolution());
+        view.setBoxSize(this.boxPx);
         const id = cell.id;
         view.container.on("pointerdown", (e) => this.onCellDown(id, e));
         view.container.on("pointerover", () => this.setHovered(id));
@@ -465,6 +472,14 @@ export class SceneView {
     const s = this.camera?.scale ?? 1;
     return Math.min(8, Math.max(1, window.devicePixelRatio * s));
   }
+
+  private onTick = () => {
+    const px = BOX * (this.camera?.scale ?? 1);
+    if (px === this.boxPx) return;
+    this.boxPx = px;
+    for (const v of this.views.values()) v.setBoxSize(px);
+    this.iso?.view.setBoxSize(px);
+  };
 
   private onScale() {
     const r = this.textResolution();
