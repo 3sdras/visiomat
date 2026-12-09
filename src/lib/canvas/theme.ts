@@ -4,6 +4,7 @@ export const theme = {
   cellStroke: 0x5a6a8a,
   selected: 0xffd54a,
   candidate: 0x9ec5ff,
+  groupStroke: 0x7f8db0,
   pos: 0x3d8bff,
   neg: 0xff4d5e,
   text: 0xe8ecf4,

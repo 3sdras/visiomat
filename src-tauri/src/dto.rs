@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
 use crate::engine::scene::{Level, Scene, Status};
+use crate::engine::script::Script;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -150,4 +151,11 @@ impl SceneDto {
             .collect();
         SceneDto { cells, status }
     }
+}
+
+/// Resposta de `evaluate`: a cena final e o roteiro para animar (ausente em erro).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct EvalDto {
+    pub scene: SceneDto,
+    pub script: Option<Script>,
 }

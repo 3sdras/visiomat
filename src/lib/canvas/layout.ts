@@ -19,9 +19,10 @@ export interface CellLayout {
   faded: boolean;
 }
 
-export function cellLayout(n: number): CellLayout {
-  const faded = n > MAX_SHOWN;
-  const shown = Math.min(n, MAX_SHOWN);
+/** `capped`: acima de 100 glóbulos mostra só a grade 10×10 esmaecida (célula em repouso). */
+export function cellLayout(n: number, capped = true): CellLayout {
+  const faded = capped && n > MAX_SHOWN;
+  const shown = capped ? Math.min(n, MAX_SHOWN) : n;
   const cols = faded ? 10 : Math.ceil(Math.sqrt(n));
   const rows = cols === 0 ? 0 : Math.ceil(shown / cols);
   const slots: Slot[] = [];

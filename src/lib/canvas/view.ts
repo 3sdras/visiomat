@@ -1,9 +1,11 @@
+import { gsap } from "gsap";
 import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
-import type { CellDto } from "../types";
+import type { CellDto, Script } from "../types";
 import { Camera } from "./camera";
 import { CellView, makeGlobTextures, type GlobTextures, type Highlight } from "./cellView";
 import { cellLayout } from "./layout";
+import { Reaction } from "./reaction";
 import { theme } from "./theme";
 
 const DRAG_THRESHOLD = 4;
@@ -40,6 +42,8 @@ export class SceneView {
   private space = false;
   private alt = false;
   private destroyed = false;
+  /** Durante a reação a vista não segue a cena e não aceita gestos em células. */
+  private frozen = false;
 
   constructor(private handlers: ViewHandlers) {}
 
@@ -102,6 +106,62 @@ export class SceneView {
     this.sync();
   }
 
+  freeze() {
+    this.frozen = true;
+  }
+
+  unfreeze() {
+    this.frozen = false;
+    this.sync();
+  }
+
+  /**
+   * Anima o roteiro sobre a mãe montada (`before` = cena antes do `=`, `after` = cena final)
+   * e, ao terminar, libera a vista para mostrar a cena final.
+   */
+  async playReaction(motherId: number, before: CellDto[], script: Script, after: CellDto[]) {
+    const view = this.views.get(motherId);
+    const mother = before.find((c) => c.id === motherId);
+    if (!this.textures || !view || !mother) {
+      this.unfreeze();
+      return;
+    }
+    const children = before.filter((c) => mother.children.includes(c.id));
+    const restDto = after.find((c) => c.tag !== null && !before.some((b) => b.id === c.id));
+    const origin = view.container.position;
+    const rest = restDto
+      ? { x: restDto.x - origin.x, y: restDto.y - origin.y, count: restDto.globs.length }
+      : null;
+    const reaction = new Reaction(
+      this.textures,
+      view.snapshot(),
+      children,
+      script,
+      rest,
+      this.textResolution(),
+    );
+    reaction.container.position.copyFrom(origin);
+    view.container.visible = false;
+    this.world.addChild(reaction.container);
+    try {
+      await reaction.play();
+    } finally {
+      reaction.destroy();
+      view.container.visible = true;
+      this.unfreeze();
+    }
+  }
+
+  /** Tremida curta de erro nas células envolvidas. */
+  shake(ids: number[]) {
+    for (const id of ids) {
+      const c = this.views.get(id)?.container;
+      if (!c) continue;
+      const x = c.x;
+      gsap.to(c, { keyframes: { x: [x + 8, x - 8, x + 5, x - 3, x] }, duration: 0.35, ease: "none" });
+    }
+  }
+
   setTool(tool: Tool) {
     this.tool = tool;
     this.updateCursor();
@@ -154,7 +214,7 @@ export class SceneView {
   }
 
   private sync() {
-    if (!this.app || !this.textures) return;
+    if (!this.app || !this.textures || this.frozen) return;
     const seen = new Set<number>();
     const dragging = this.gesture?.kind === "drag" ? this.gesture.id : null;
     const byId = new Map(this.cells.map((c) => [c.id, c]));
@@ -206,7 +266,7 @@ export class SceneView {
   }
 
   private onCellDown(id: number, e: FederatedPointerEvent) {
-    if (this.space || this.tool !== "select" || e.button !== 0) return;
+    if (this.frozen || this.space || this.tool !== "select" || e.button !== 0) return;
     const view = this.views.get(id);
     if (!view) return;
     e.stopPropagation();

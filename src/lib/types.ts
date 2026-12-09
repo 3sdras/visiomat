@@ -34,3 +34,25 @@ export interface SceneDto {
   cells: CellDto[];
   status: StatusDto;
 }
+
+/** Passo de roteiro (src-tauri/src/engine/script.rs); pares e jogadas são `[id, id]`. */
+export type Step =
+  | { type: "wrap"; mother: number; children: number[] }
+  | { type: "flip"; globs: number[] }
+  | { type: "merge"; globs: number[]; into: number }
+  | { type: "annihilate"; pairs: [number, number][] }
+  | { type: "clone"; trigger: number; source: number[]; created: number[] }
+  | { type: "consume"; globs: number[] }
+  | { type: "makeGroups"; markers: number[] }
+  | { type: "deal"; moves: [number, number][] }
+  | { type: "setAside"; globs: number[] }
+  | { type: "collapse"; mother: number; result: number[] }
+  | { type: "spawn"; cell: number };
+
+/** Fases em sequência; passos de uma fase em paralelo. */
+export type Script = Step[][];
+
+export interface EvalDto {
+  scene: SceneDto;
+  script: Script | null;
+}

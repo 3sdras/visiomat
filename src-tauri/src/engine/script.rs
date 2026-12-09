@@ -1,3 +1,5 @@
+use serde::Serialize;
+
 use super::cell::{CellId, GlobId};
 
 /// Passos de uma fase rodam em paralelo; fases rodam em sequência (ESPEC §4.1).
@@ -5,7 +7,9 @@ pub type Phase = Vec<Step>;
 pub type Script = Vec<Phase>;
 
 /// Posições não entram no roteiro: o front calcula o layout.
-#[derive(Clone, Debug, PartialEq)]
+/// Em JSON: `{"type": "merge", "globs": [..], "into": 3}`; pares e jogadas viram arrays `[id, id]`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Step {
     Wrap {
         mother: CellId,

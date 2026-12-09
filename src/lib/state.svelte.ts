@@ -25,6 +25,8 @@ class AppState {
   /** Último erro de regra; vale até a próxima ação do usuário. */
   error = $state.raw<StatusDto | null>(null);
   tool = $state<Tool>("select");
+  /** Reação em curso: a entrada do usuário fica bloqueada. */
+  animating = $state(false);
   topLevel = $derived(this.scene.cells.filter((c) => c.topLevel));
   /** Célula escolhida como A, se houver. */
   picked = $derived(
@@ -41,8 +43,12 @@ class AppState {
         return { level: "info", message: `${value(m.a)} ${OP_SYMBOL[m.op]} _` };
       case "awaitingNeg":
         return { level: "info", message: "−_" };
-      case "assembled":
-        return { level: "ok", message: `${this.cell(m.mother)?.label ?? ""} — clique em =` };
+      case "assembled": {
+        const label = this.cell(m.mother)?.label ?? "";
+        return this.animating
+          ? { level: "info", message: `${label} …` }
+          : { level: "ok", message: `${label} — clique em =` };
+      }
       case "idle":
         return this.scene.status;
     }

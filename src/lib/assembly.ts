@@ -65,19 +65,37 @@ export class Assembly {
     this.act(async () => {
       const m = app.mode;
       if (m.kind !== "assembled") return;
-      const before = new Set(app.scene.cells.map((c) => c.id));
-      const scene = await app.run(api.evaluate(m.mother));
-      if (!ok(scene)) return;
-      app.mode = { kind: "idle" };
-      // Divisão com resto: a célula resto nasce sobre o quociente; o front a põe ao lado.
-      const rest = scene.cells.find((c) => c.topLevel && !before.has(c.id));
-      const quotient = scene.cells.find((c) => c.id === m.mother);
-      if (rest && quotient) {
-        const p = this.view.besidePoint(quotient, rest);
-        await app.run(api.moveCell(rest.id, p.x, p.y));
+      const before = app.scene.cells;
+      this.view.freeze();
+      app.animating = true;
+      try {
+        // A cena final só é publicada depois da reação, para o painel não adiantar o resultado.
+        const r = await api.evaluate(m.mother);
+        let final = r.scene;
+        if (!ok(final) || !r.script) {
+          await app.run(Promise.resolve(final));
+          return;
+        }
+        // Divisão com resto: a célula resto nasce sobre o quociente; o front a põe ao lado.
+        const rest = final.cells.find((c) => c.topLevel && !before.some((b) => b.id === c.id));
+        const quotient = final.cells.find((c) => c.id === m.mother);
+        if (rest && quotient) {
+          const p = this.view.besidePoint(quotient, rest);
+          final = await api.moveCell(rest.id, p.x, p.y);
+        }
+        await this.view.playReaction(m.mother, before, r.script, final.cells);
+        app.mode = { kind: "idle" };
+        await app.run(Promise.resolve(final));
+      } catch (e) {
+        app.mode = { kind: "idle" };
+        await app.run(Promise.reject(e));
+      } finally {
+        this.view.unfreeze();
+        app.animating = false;
       }
     });
   }
+
 
   /** Esc ou clique no fundo: desfaz o que houver antes do `=`. */
   cancel() {
@@ -116,29 +134,32 @@ export class Assembly {
   }
 
   move(id: number, x: number, y: number) {
+    if (app.animating) return;
     this.enqueue(async () => {
       await app.run(api.moveCell(id, x, y));
     });
   }
 
   private async assemble(a: number, op: OpName, b: number) {
-    this.settle(await app.run(api.assemble(a, op, b)), a);
+    this.settle(await app.run(api.assemble(a, op, b)), [a, b]);
   }
 
   private async assembleNeg(a: number) {
-    this.settle(await app.run(api.assembleNeg(a)), a);
+    this.settle(await app.run(api.assembleNeg(a)), [a]);
   }
 
-  /** Depois de montar: acha a mãe recém-nascida que contém `a`; em erro, volta a Ocioso. */
-  private settle(scene: SceneDto | null, a: number) {
+  /** Depois de montar: acha a mãe recém-nascida; em erro, treme os operandos e volta a Ocioso. */
+  private settle(scene: SceneDto | null, operands: number[]) {
     const mother = ok(scene)
-      ? scene.cells.find((c) => c.kind === "assembled" && c.children.includes(a))
+      ? scene.cells.find((c) => c.kind === "assembled" && c.children.includes(operands[0]))
       : undefined;
+    if (!mother) this.view.shake(operands);
     app.mode = mother ? { kind: "assembled", mother: mother.id } : { kind: "idle" };
   }
 
-  /** Ação do usuário: limpa o erro anterior e roda em fila. */
+  /** Ação do usuário: ignorada durante a reação; senão limpa o erro anterior e roda em fila. */
   private act(task: () => Promise<void>) {
+    if (app.animating) return;
     this.enqueue(async () => {
       app.error = null;
       await task();

@@ -1,0 +1,441 @@
+// Intérprete de roteiro (ESPEC §4.1, §7): Script → timeline GSAP. Só decide COMO aparece;
+// O QUE acontece (quais glóbulos, em que ordem) vem pronto do Rust.
+
+import { gsap } from "gsap";
+import { Container, Graphics, Sprite, Text } from "pixi.js";
+import type { CellDto, Script, Sign, Step } from "../types";
+import type { GlobTextures, MotherSnapshot } from "./cellView";
+import { dashedRoundRect } from "./dash";
+import { cellLayout, type Slot } from "./layout";
+import { theme } from "./theme";
+
+const GAP = 16;
+const PAD = 18;
+const MAX_ROW = 560;
+const MIN_SIDE = 56;
+
+type FrameKind = "cell" | "group" | "none";
+
+/** Agrupamento visível de glóbulos durante a reação (célula filha, grupo, cópias, resto…). */
+interface Bin {
+  key: string;
+  frame: FrameKind;
+  globs: number[];
+}
+
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Layout {
+  width: number;
+  height: number;
+  rects: Map<string, Rect>;
+  slots: Map<number, Slot>;
+}
+
+/** Célula resto: centro relativo à mãe e quantos glóbulos terá. */
+export interface RestTarget {
+  x: number;
+  y: number;
+  count: number;
+}
+
+class Frame {
+  readonly g = new Graphics();
+  readonly r: Rect & { a: number };
+
+  constructor(
+    private kind: "cell" | "group",
+    rect: Rect,
+    alpha: number,
+  ) {
+    this.r = { ...rect, a: alpha };
+    this.draw();
+  }
+
+  draw = () => {
+    const { x, y, w, h, a } = this.r;
+    this.g.clear().roundRect(x - w / 2, y - h / 2, w, h, 14);
+    if (this.kind === "cell") {
+      this.g.fill(theme.cellFill).stroke({ width: 2, color: theme.cellStroke });
+    } else {
+      this.g.fill({ color: theme.cellFill, alpha: 0.5 }).beginPath();
+      dashedRoundRect(this.g, x - w / 2, y - h / 2, w, h, 14, 6, 5);
+      this.g.stroke({ width: 1.5, color: theme.groupStroke });
+    }
+    this.g.alpha = a;
+  };
+}
+
+function pill(text: string, resolution: number) {
+  const c = new Container();
+  const t = new Text({
+    text,
+    style: { fontFamily: theme.font, fontSize: 16, fill: theme.text },
+    resolution,
+  });
+  t.anchor.set(0.5);
+  const w = t.width + 20;
+  const h = t.height + 8;
+  c.addChild(new Graphics().roundRect(-w / 2, -h / 2, w, h, h / 2).fill(theme.pill), t);
+  return { c, h };
+}
+
+const jitter = () => (Math.random() - 0.5) * 2.4;
+
+export class Reaction {
+  readonly container = new Container();
+  private body = new Graphics();
+  private frameLayer = new Container();
+  private globLayer = new Container();
+  private box = { w: 0, h: 0, dashed: true };
+  private label: { c: Container; h: number };
+  private fading: Container[] = [];
+  private frames = new Map<string, Frame>();
+  private sprites = new Map<number, Sprite>();
+  private sign = new Map<number, Sign>();
+  private pos = new Map<number, Slot>();
+  private bins: Bin[] = [];
+  private tl = gsap.timeline({ paused: true });
+  private t = 0;
+  private d: number;
+
+  constructor(
+    private textures: GlobTextures,
+    snap: MotherSnapshot,
+    children: CellDto[],
+    private script: Script,
+    private rest: RestTarget | null,
+    resolution: number,
+  ) {
+    this.d = script.length > 12 ? 0.3 : 0.5;
+    this.box.w = snap.width;
+    this.box.h = snap.height;
+    this.label = pill(snap.label, resolution);
+    for (const l of [this.globLayer, this.frameLayer]) l.eventMode = "none";
+    this.container.eventMode = "none";
+    this.container.addChild(this.body, this.frameLayer, this.label.c);
+
+    for (const child of snap.children) {
+      const dto = children.find((c) => c.id === child.id);
+      if (!dto) continue;
+      const rect = { x: child.x, y: child.y, w: child.width, h: child.height };
+      const frame = new Frame("cell", rect, 1);
+      this.frames.set(`c${child.id}`, frame);
+      this.frameLayer.addChild(frame.g);
+      const p = pill(child.label, resolution);
+      p.c.position.set(child.x, child.y + child.height / 2 + 8 + p.h / 2);
+      this.container.addChild(p.c);
+      this.fading.push(p.c);
+      this.bins.push({ key: `c${child.id}`, frame: "cell", globs: dto.globs.map((g) => g.id) });
+      for (const g of dto.globs) {
+        this.sign.set(g.id, g.sign);
+        this.addSprite(g.id, snap.globs.get(g.id) ?? { x: child.x, y: child.y }, 1);
+      }
+    }
+    const op = new Text({
+      text: snap.opSymbol,
+      style: { fontFamily: theme.font, fontSize: 30, fontWeight: "bold", fill: theme.text },
+      resolution,
+    });
+    op.anchor.set(0.5);
+    op.position.set(snap.op.x, snap.op.y);
+    this.fading.push(op);
+    this.container.addChild(op, this.globLayer);
+    this.drawBody();
+  }
+
+  play(): Promise<void> {
+    for (const phase of this.script) this.phase(phase);
+    return new Promise((resolve) => {
+      this.tl.call(resolve, [], this.t + 0.05);
+      this.tl.play();
+    });
+  }
+
+  destroy() {
+    this.tl.kill();
+    this.container.destroy({ children: true });
+  }
+
+  private phase(steps: Step[]) {
+    const d = this.d;
+    const t = this.t;
+    let layoutAt = 0;
+    let effectEnd = 0;
+    let collapse = false;
+    let spawned = false;
+    for (const step of steps) {
+      switch (step.type) {
+        case "wrap":
+          this.tl.to(this.container.scale, { x: 1.03, y: 1.03, duration: d * 0.25, yoyo: true, repeat: 1 }, t);
+          this.tl.to(this.fading, { alpha: 0, duration: d * 0.5 }, t);
+          effectEnd = Math.max(effectEnd, d * 0.5);
+          break;
+        case "flip":
+          for (const id of step.globs) this.flip(id, t);
+          effectEnd = Math.max(effectEnd, d * 0.5);
+          break;
+        case "merge": {
+          // Para dentro de um filho (soma) ou da própria mãe (produto).
+          const child = this.bins.some((b) => b.key === `c${step.into}`);
+          this.move(step.globs, child ? `c${step.into}` : `m${step.into}`, child ? "cell" : "none");
+          break;
+        }
+        case "annihilate":
+          for (const [a, b] of step.pairs) this.annihilate(a, b, t);
+          layoutAt = Math.max(layoutAt, d * 0.7);
+          break;
+        case "clone":
+          this.clone(step.trigger, step.source, step.created, t);
+          layoutAt = Math.max(layoutAt, d * 0.25);
+          break;
+        case "consume":
+          this.vanish(step.globs, t);
+          layoutAt = Math.max(layoutAt, d * 0.35);
+          break;
+        case "makeGroups":
+          step.markers.forEach((m, i) => this.move([m], `g${i}`, "group"));
+          this.tl.to(this.spritesOf(step.markers), { alpha: 0.45, duration: d * 0.4 }, t);
+          break;
+        case "deal":
+          for (const [g, i] of step.moves) this.move([g], `g${i}`, "group");
+          break;
+        case "setAside":
+          this.move(step.globs, "aside", "none");
+          break;
+        case "collapse": {
+          const result = new Set(step.result);
+          const aside = this.bins.find((b) => b.key === "aside");
+          this.bins = [{ key: "result", frame: "none", globs: step.result }];
+          if (aside) this.bins.push(aside);
+          collapse = true;
+          // Rede de segurança: nada além do resultado e do resto sobrevive ao colapso.
+          const keep = new Set([...result, ...(aside?.globs ?? [])]);
+          const extra = [...this.sprites.keys()].filter((g) => !keep.has(g) && this.pos.has(g));
+          this.vanish(extra, t, false);
+          break;
+        }
+        case "spawn":
+          spawned = true;
+          break;
+      }
+    }
+    const dur = d * 0.6;
+    if (spawned) this.spawn(t, dur);
+    else this.relayout(t + layoutAt, dur, collapse);
+    this.t += Math.max(d, effectEnd, layoutAt + dur);
+  }
+
+  private addSprite(id: number, at: Slot, alpha: number) {
+    const s = new Sprite(this.textures[this.sign.get(id) ?? "pos"]);
+    s.anchor.set(0.5);
+    s.position.set(at.x, at.y);
+    s.alpha = alpha;
+    this.sprites.set(id, s);
+    this.globLayer.addChild(s);
+    this.pos.set(id, at);
+    return s;
+  }
+
+  private spritesOf(ids: number[]) {
+    return ids.map((id) => this.sprites.get(id)).filter((s): s is Sprite => s !== undefined);
+  }
+
+  /** Tira glóbulos dos agrupamentos; um agrupamento que esvazia some. */
+  private detach(ids: number[]) {
+    const set = new Set(ids);
+    this.bins = this.bins.filter((bin) => {
+      const before = bin.globs.length;
+      bin.globs = bin.globs.filter((g) => !set.has(g));
+      return bin.globs.length > 0 || before === 0;
+    });
+  }
+
+  private move(ids: number[], key: string, frame: FrameKind) {
+    this.detach(ids);
+    const target = this.bins.find((b) => b.key === key);
+    if (target) target.globs.push(...ids);
+    else this.bins.push({ key, frame, globs: [...ids] });
+  }
+
+  private flip(id: number, t: number) {
+    const s = this.sprites.get(id);
+    if (!s) return;
+    const next: Sign = this.sign.get(id) === "pos" ? "neg" : "pos";
+    this.sign.set(id, next);
+    const half = this.d * 0.25;
+    this.tl.to(s.scale, { x: 0, duration: half, ease: "power1.in" }, t);
+    this.tl.call(() => void (s.texture = this.textures[next]), [], t + half);
+    this.tl.to(s.scale, { x: 1, duration: half, ease: "back.out(2)" }, t + half);
+  }
+
+  private annihilate(a: number, b: number, t: number) {
+    const [sa, sb] = [this.sprites.get(a), this.sprites.get(b)];
+    const [pa, pb] = [this.pos.get(a), this.pos.get(b)];
+    if (!sa || !sb || !pa || !pb) return;
+    const mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
+    const d = this.d;
+    this.tl.to([sa, sb], { x: mid.x, y: mid.y, duration: d * 0.45, ease: "power2.in" }, t);
+    this.tl.to([sa.scale, sb.scale], { x: 1.6, y: 1.6, duration: d * 0.1 }, t + d * 0.45);
+    this.tl.to([sa.scale, sb.scale], { x: 0, y: 0, duration: d * 0.15 }, t + d * 0.55);
+    this.tl.to([sa, sb], { alpha: 0, duration: d * 0.15 }, t + d * 0.55);
+    this.forget([a, b]);
+  }
+
+  private clone(trigger: number, source: number[], created: number[], t: number) {
+    const ts = this.sprites.get(trigger);
+    if (ts) this.tl.to(ts.scale, { x: 1.5, y: 1.5, duration: this.d * 0.2, yoyo: true, repeat: 1 }, t);
+    created.forEach((id, i) => {
+      const from = this.pos.get(source[i]) ?? { x: 0, y: 0 };
+      this.sign.set(id, this.sign.get(source[i]) ?? "pos");
+      const s = this.addSprite(id, from, 0);
+      this.tl.set(s, { x: from.x, y: from.y }, t);
+      this.tl.to(s, { alpha: 1, duration: this.d * 0.3 }, t);
+      this.tl.fromTo(s.scale, { x: 0.4, y: 0.4 }, { x: 1, y: 1, duration: this.d * 0.3 }, t);
+    });
+    this.bins.push({ key: `k${trigger}`, frame: "group", globs: [...created] });
+  }
+
+  private vanish(ids: number[], t: number, detach = true) {
+    const sprites = this.spritesOf(ids);
+    if (sprites.length === 0) return;
+    this.tl.to(sprites, { alpha: 0, duration: this.d * 0.45 }, t);
+    this.tl.to(
+      sprites.map((s) => s.scale),
+      { x: 0.3, y: 0.3, duration: this.d * 0.45 },
+      t,
+    );
+    if (detach) this.forget(ids);
+    else for (const id of ids) this.pos.delete(id);
+  }
+
+  /** O glóbulo deixou de existir: sai dos agrupamentos e do layout. */
+  private forget(ids: number[]) {
+    this.detach(ids);
+    for (const id of ids) this.pos.delete(id);
+  }
+
+  private arrange(): Layout {
+    const items = this.bins.map((b) => ({ b, l: cellLayout(b.globs.length, false) }));
+    const rows: { items: typeof items; w: number; h: number }[] = [];
+    for (const it of items) {
+      const row = rows[rows.length - 1];
+      if (row && row.w + GAP + it.l.width <= MAX_ROW) {
+        row.items.push(it);
+        row.w += GAP + it.l.width;
+        row.h = Math.max(row.h, it.l.height);
+      } else {
+        rows.push({ items: [it], w: it.l.width, h: it.l.height });
+      }
+    }
+    const totalW = Math.max(0, ...rows.map((r) => r.w));
+    const totalH = rows.reduce((s, r) => s + r.h, 0) + GAP * Math.max(0, rows.length - 1);
+    const rects = new Map<string, Rect>();
+    const slots = new Map<number, Slot>();
+    let y = -totalH / 2;
+    for (const row of rows) {
+      let x = -row.w / 2;
+      for (const { b, l } of row.items) {
+        const cx = x + l.width / 2;
+        const cy = y + row.h / 2;
+        rects.set(b.key, { x: cx, y: cy, w: l.width, h: l.height });
+        b.globs.forEach((g, i) => slots.set(g, { x: cx + l.slots[i].x, y: cy + l.slots[i].y }));
+        x += l.width + GAP;
+      }
+      y += row.h + GAP;
+    }
+    return {
+      width: Math.max(MIN_SIDE, totalW + 2 * PAD),
+      height: Math.max(MIN_SIDE, totalH + 2 * PAD),
+      rects,
+      slots,
+    };
+  }
+
+  /** Compacta: o resultado vira a grade final da célula avaliada; o resto espera ao lado. */
+  private collapsed(): Layout {
+    const result = this.bins.find((b) => b.key === "result")?.globs ?? [];
+    const c = cellLayout(result.length, result.length <= 100);
+    const slots = new Map<number, Slot>();
+    result.forEach((g, i) => slots.set(g, c.slots[i] ?? { x: 0, y: 0 }));
+    const aside = this.bins.find((b) => b.key === "aside");
+    if (aside) {
+      const a = cellLayout(aside.globs.length, false);
+      const ax = c.width / 2 + GAP + a.width / 2;
+      aside.globs.forEach((g, i) => slots.set(g, { x: ax + a.slots[i].x, y: a.slots[i].y }));
+    }
+    return { width: c.width, height: c.height, rects: new Map(), slots };
+  }
+
+  private relayout(at: number, dur: number, collapse: boolean) {
+    const lay = collapse ? this.collapsed() : this.arrange();
+    const ease = collapse ? "elastic.out(1, 0.75)" : "back.out(1.4)";
+    this.tl.to(this.box, { w: lay.width, h: lay.height, duration: dur, ease: "back.out(1.2)", onUpdate: this.drawBody }, at);
+    if (collapse) {
+      this.tl.call(() => {
+        this.box.dashed = false;
+        this.drawBody();
+      }, [], at + dur);
+    }
+
+    const framed = this.bins.filter((b) => b.frame !== "none" && lay.rects.has(b.key));
+    const keys = new Set(framed.map((b) => b.key));
+    for (const [key, f] of this.frames) {
+      if (keys.has(key)) continue;
+      this.tl.to(f.r, { a: 0, duration: dur * 0.6, onUpdate: f.draw }, at);
+      this.frames.delete(key);
+    }
+    for (const b of framed) {
+      const rect = lay.rects.get(b.key)!;
+      let f = this.frames.get(b.key);
+      if (!f) {
+        f = new Frame(b.frame === "cell" ? "cell" : "group", rect, 0);
+        this.frames.set(b.key, f);
+        this.frameLayer.addChild(f.g);
+      }
+      this.tl.to(f.r, { ...rect, a: 1, duration: dur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
+    }
+
+    for (const [g, slot] of lay.slots) {
+      const s = this.sprites.get(g);
+      const old = this.pos.get(g);
+      if (!s || (old && old.x === slot.x && old.y === slot.y)) continue;
+      const target = collapse ? slot : { x: slot.x + jitter(), y: slot.y + jitter() };
+      const delay = Math.random() * this.d * 0.12;
+      this.tl.to(s, { x: target.x, y: target.y, duration: dur, ease }, at + delay);
+      this.pos.set(g, target);
+    }
+  }
+
+  /** O resto deixa a mãe e forma a célula resto no lugar dela. */
+  private spawn(t: number, dur: number) {
+    const aside = this.bins.find((b) => b.key === "aside");
+    if (!aside || !this.rest) return;
+    const r = this.rest;
+    const l = cellLayout(aside.globs.length);
+    const frame = new Frame("cell", { x: r.x, y: r.y, w: l.width, h: l.height }, 0);
+    this.frameLayer.addChild(frame.g);
+    this.tl.to(frame.r, { a: 1, duration: dur, onUpdate: frame.draw }, t);
+    aside.globs.forEach((g, i) => {
+      const s = this.sprites.get(g);
+      const slot = l.slots[i] ?? { x: 0, y: 0 };
+      if (s) this.tl.to(s, { x: r.x + slot.x, y: r.y + slot.y, duration: dur, ease: "back.out(1.4)" }, t);
+    });
+  }
+
+  private drawBody = () => {
+    const { w, h, dashed } = this.box;
+    this.body.clear().roundRect(-w / 2, -h / 2, w, h, 16).fill(theme.cellFill);
+    if (dashed) {
+      this.body.beginPath();
+      dashedRoundRect(this.body, -w / 2, -h / 2, w, h, 16);
+    }
+    this.body.stroke({ width: 2, color: theme.cellStroke });
+    this.label.c.position.set(0, h / 2 + 8 + this.label.h / 2);
+  };
+}

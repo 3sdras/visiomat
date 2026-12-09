@@ -1,11 +1,15 @@
+use serde::Serialize;
+
 use super::expr::{Expr, Op};
 use super::q::Q;
 use super::script::Script;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
 pub struct CellId(pub u64);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
 pub struct GlobId(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

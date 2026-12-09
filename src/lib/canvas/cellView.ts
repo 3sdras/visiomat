@@ -1,12 +1,33 @@
 import { Container, Graphics, Sprite, Text, type Renderer, type Texture } from "pixi.js";
 import type { CellDto, Sign } from "../types";
 import { dashedRoundRect } from "./dash";
-import { GLOB_R, cellLayout, motherLayout } from "./layout";
+import { GLOB_R, cellLayout, motherLayout, type Slot } from "./layout";
 import { theme } from "./theme";
 
 export type GlobTextures = Record<Sign, Texture>;
 export type Highlight = "none" | "picked" | "candidate";
 export type Lookup = (id: number) => CellDto | undefined;
+
+export interface ChildSnapshot {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+}
+
+/** Geometria atual de uma mãe montada, para a reação começar exatamente onde a cena está. */
+export interface MotherSnapshot {
+  width: number;
+  height: number;
+  label: string;
+  opSymbol: string;
+  op: Slot;
+  children: ChildSnapshot[];
+  /** Posição de cada glóbulo visível, relativa ao centro da mãe. */
+  globs: Map<number, Slot>;
+}
 
 export function makeGlobTextures(renderer: Renderer): GlobTextures {
   const make = (color: number) => {
@@ -83,6 +104,25 @@ export class CellView {
     if (cell.kind === "assembled") this.updateMother(cell, lookup);
     else this.updateGlobs(cell);
     this.draw();
+  }
+
+  snapshot(): MotherSnapshot {
+    const globs = new Map<number, Slot>();
+    const children: ChildSnapshot[] = [];
+    for (const [id, v] of this.childViews) {
+      const { x, y } = v.container.position;
+      children.push({ id, x, y, width: v.width, height: v.height, label: v.label.text });
+      for (const [gid, sprite] of v.sprites) globs.set(gid, { x: x + sprite.x, y: y + sprite.y });
+    }
+    return {
+      width: this.width,
+      height: this.height,
+      label: this.label.text,
+      opSymbol: this.opText.text,
+      op: { x: this.opText.x, y: this.opText.y },
+      children,
+      globs,
+    };
   }
 
   setHighlight(highlight: Highlight) {

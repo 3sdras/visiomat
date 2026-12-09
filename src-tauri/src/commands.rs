@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use tauri::State;
 
-use crate::dto::{LevelDto, OpDto, SceneDto, StatusDto};
+use crate::dto::{EvalDto, LevelDto, OpDto, SceneDto, StatusDto};
 use crate::engine::cell::CellId;
 use crate::engine::scene::Scene;
 
@@ -67,10 +67,23 @@ pub fn cancel_assembly(state: State<'_, SceneState>, mother: u64) -> SceneDto {
     with_scene(state, |s| s.cancel_assembly(CellId(mother)))
 }
 
-/// No M4 passa a devolver também o roteiro (ESPEC §6).
 #[tauri::command]
-pub fn evaluate(state: State<'_, SceneState>, mother: u64) -> SceneDto {
-    with_scene(state, |s| s.evaluate(CellId(mother)))
+pub fn evaluate(state: State<'_, SceneState>, mother: u64) -> EvalDto {
+    let mut scene = state.lock().unwrap_or_else(|e| e.into_inner());
+    evaluate_dto(&mut scene, CellId(mother))
+}
+
+pub fn evaluate_dto(scene: &mut Scene, mother: CellId) -> EvalDto {
+    match scene.evaluate(mother) {
+        Ok(script) => EvalDto {
+            scene: respond(scene, Ok::<(), String>(())),
+            script: Some(script),
+        },
+        Err(e) => EvalDto {
+            scene: respond(scene, Err::<(), String>(e)),
+            script: None,
+        },
+    }
 }
 
 #[cfg(test)]
@@ -249,5 +262,30 @@ mod tests {
         assert_eq!(dto.status.message, "essa célula não está montada");
         let r = s.cancel_assembly(a);
         assert_eq!(respond(&s, r).status.level, LevelDto::Error);
+    }
+
+    #[test]
+    fn evaluate_sends_script_as_tagged_json() {
+        let mut s = Scene::default();
+        let (a, b) = (
+            s.create_cell(1, 0.0, 0.0).unwrap(),
+            s.create_cell(-1, 0.0, 0.0).unwrap(),
+        );
+        let m = s.assemble(a, OpDto::Add.into(), b).unwrap();
+        let dto = evaluate_dto(&mut s, m);
+        assert_eq!(dto.scene.status.level, LevelDto::Ok);
+        assert_eq!(dto.scene.cells[0].label, "1 + (−1) = 0");
+        let json = serde_json::to_value(&dto.script).unwrap();
+        let expected = serde_json::json!([
+            [{ "type": "wrap", "mother": m.0, "children": [a.0, b.0] }],
+            [{ "type": "merge", "globs": [2], "into": a.0 }],
+            [{ "type": "annihilate", "pairs": [[1, 2]] }],
+            [{ "type": "collapse", "mother": m.0, "result": [] }],
+        ]);
+        assert_eq!(json, expected);
+
+        let dto = evaluate_dto(&mut s, m);
+        assert_eq!(dto.scene.status.level, LevelDto::Error);
+        assert_eq!(dto.script, None);
     }
 }

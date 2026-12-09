@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { OpName, SceneDto } from "./types";
+import type { EvalDto, OpName, SceneDto } from "./types";
 
 export const getScene = () => invoke<SceneDto>("get_scene");
 
@@ -20,4 +20,4 @@ export const assembleNeg = (a: number) => invoke<SceneDto>("assemble_neg", { a }
 export const cancelAssembly = (mother: number) =>
   invoke<SceneDto>("cancel_assembly", { mother });
 
-export const evaluate = (mother: number) => invoke<SceneDto>("evaluate", { mother });
+export const evaluate = (mother: number) => invoke<EvalDto>("evaluate", { mother });
