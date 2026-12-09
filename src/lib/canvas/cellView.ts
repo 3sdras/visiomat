@@ -1,10 +1,10 @@
-import { Container, Graphics, Sprite, Text, type Renderer, type Texture } from "pixi.js";
-import type { CellDto, Sign } from "../types";
+import { Container, Graphics, Sprite, Text } from "pixi.js";
+import type { CellDto } from "../types";
+import type { GlobArt } from "./art";
 import { dashedRoundRect } from "./dash";
-import { GLOB_R, cellLayout, motherLayout, type Slot } from "./layout";
+import { cellLayout, motherLayout, type Slot } from "./layout";
 import { theme } from "./theme";
 
-export type GlobTextures = Record<Sign, Texture>;
 export type Highlight = "none" | "picked" | "candidate";
 export type Lookup = (id: number) => CellDto | undefined;
 
@@ -27,20 +27,6 @@ export interface MotherSnapshot {
   children: ChildSnapshot[];
   /** Posição de cada glóbulo visível, relativa ao centro da mãe. */
   globs: Map<number, Slot>;
-}
-
-export function makeGlobTextures(renderer: Renderer): GlobTextures {
-  const make = (color: number) => {
-    const g = new Graphics()
-      .circle(0, 0, GLOB_R)
-      .fill(color)
-      .circle(-GLOB_R * 0.3, -GLOB_R * 0.3, GLOB_R * 0.35)
-      .fill({ color: 0xffffff, alpha: 0.3 });
-    const texture = renderer.generateTexture({ target: g, resolution: 8, antialias: true });
-    g.destroy();
-    return texture;
-  };
-  return { pos: make(theme.pos), neg: make(theme.neg) };
 }
 
 const textStyle = (size: number) => ({ fontFamily: theme.font, fontSize: size, fill: theme.text });
@@ -69,7 +55,7 @@ export class CellView {
   private resolution = 1;
 
   constructor(
-    private textures: GlobTextures,
+    private art: GlobArt,
     interactive = true,
   ) {
     this.container.eventMode = interactive ? "static" : "none";
@@ -145,11 +131,11 @@ export class CellView {
     this.clearChildren();
     this.dashed = false;
     this.opText.visible = false;
-    const layout = cellLayout(cell.globs.length);
+    const layout = cellLayout(cell.globs.map((g) => g.degree));
     this.width = layout.width;
     this.height = layout.height;
 
-    const shown = cell.globs.slice(0, layout.slots.length);
+    const shown = cell.globs.filter((_, i) => layout.shown[i]);
     const keep = new Set(shown.map((g) => g.id));
     for (const [id, sprite] of this.sprites) {
       if (!keep.has(id)) {
@@ -157,7 +143,8 @@ export class CellView {
         this.sprites.delete(id);
       }
     }
-    shown.forEach((g, i) => {
+    cell.globs.forEach((g, i) => {
+      if (!layout.shown[i]) return;
       let sprite = this.sprites.get(g.id);
       if (!sprite) {
         sprite = new Sprite();
@@ -165,12 +152,14 @@ export class CellView {
         this.sprites.set(g.id, sprite);
         this.globLayer.addChild(sprite);
       }
-      sprite.texture = this.textures[g.sign];
+      sprite.texture = this.art.get(g.sign, g.degree);
       sprite.position.set(layout.slots[i].x, layout.slots[i].y);
+      // Esmaecida: só a faixa de pontos.
+      sprite.alpha = layout.faded && g.degree === 0 ? 0.3 : 1;
     });
-    this.globLayer.alpha = layout.faded ? 0.3 : 1;
     this.badge.visible = layout.faded;
     this.badge.text = cell.value;
+    this.badge.position.set(layout.badge.x, layout.badge.y);
   }
 
   private updateMother(cell: CellDto, lookup: Lookup) {
@@ -190,7 +179,7 @@ export class CellView {
     const views = kids.map((kid) => {
       let v = this.childViews.get(kid.id);
       if (!v) {
-        v = new CellView(this.textures, false);
+        v = new CellView(this.art, false);
         v.setResolution(this.resolution);
         this.childViews.set(kid.id, v);
         this.childLayer.addChild(v.container);

@@ -3,8 +3,8 @@
 import { tick } from "svelte";
 import * as api from "./api";
 import type { SceneView } from "./canvas/view";
-import { app } from "./state.svelte";
-import type { OpName, SceneDto } from "./types";
+import { app, saveModule, savedModule } from "./state.svelte";
+import type { Module, OpName, SceneDto } from "./types";
 
 const ok = (scene: SceneDto | null): scene is SceneDto =>
   scene !== null && scene.status.level !== "error";
@@ -14,13 +14,25 @@ export class Assembly {
 
   constructor(private view: SceneView) {}
 
-  /** Carrega a cena; uma mãe montada que já exista (recarga do front) retoma o estado. */
+  /** Carrega a cena do módulo salvo; uma mãe montada que já exista (recarga do front) retoma o estado. */
   load() {
-    this.enqueue(async () => {
-      const scene = await app.run(api.getScene());
-      const mother = scene?.cells.find((c) => c.topLevel && c.kind === "assembled");
-      app.mode = mother ? { kind: "assembled", mother: mother.id } : { kind: "idle" };
+    this.enqueue(() => this.enter(savedModule()));
+  }
+
+  /** Troca de módulo: cada módulo guarda a sua cena no Rust. */
+  setModule(module: Module) {
+    this.act(async () => {
+      if (module === app.scene.module) return;
+      saveModule(module);
+      await this.enter(module);
     });
+  }
+
+  private async enter(module: Module) {
+    app.mode = { kind: "idle" };
+    const scene = await app.run(api.setModule(module));
+    const mother = scene?.cells.find((c) => c.topLevel && c.kind === "assembled");
+    app.mode = mother ? { kind: "assembled", mother: mother.id } : { kind: "idle" };
   }
 
   clickCell(id: number) {
@@ -109,10 +121,18 @@ export class Assembly {
 
   /** Cria uma célula e a usa como o operando que o estado pedir. */
   newCell(value: number) {
+    this.create((p) => api.createCell(value, p.x, p.y));
+  }
+
+  /** Cria uma caixa `x` (módulo Álgebra), usada como os dígitos. */
+  newVar() {
+    this.create((p) => api.createVar(p.x, p.y));
+  }
+
+  private create(request: (p: { x: number; y: number }) => Promise<SceneDto>) {
     this.act(async () => {
       const before = new Set(app.scene.cells.map((c) => c.id));
-      const p = this.view.spawnPoint();
-      const scene = await app.run(api.createCell(value, p.x, p.y));
+      const scene = await app.run(request(this.view.spawnPoint()));
       if (!ok(scene)) return;
       const id = scene.cells.find((c) => !before.has(c.id))?.id;
       if (id === undefined) return;

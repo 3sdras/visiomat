@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EvalDto, OpenDto, OpName, SceneDto } from "./types";
+import type { EvalDto, Module, OpenDto, OpName, SceneDto } from "./types";
 
-export const getScene = () => invoke<SceneDto>("get_scene");
+export const setModule = (module: Module) => invoke<SceneDto>("set_module", { module });
+
+export const createVar = (x: number, y: number) => invoke<SceneDto>("create_var", { x, y });
 
 export const createCell = (value: number, x: number, y: number) =>
   invoke<SceneDto>("create_cell", { value, x, y });

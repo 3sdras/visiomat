@@ -24,6 +24,8 @@
   onMount(() => assembly.load());
 
   const OP_KEYS: Record<string, OpName> = { "+": "add", "-": "sub", "*": "mul", "/": "div" };
+  /** Só no módulo Álgebra (ESPEC-v2 §6). */
+  const ALGEBRA_OPS: Record<string, OpName> = { "^": "pow", s: "subst", S: "subst" };
 
   /** Teclado (ESPEC §5). */
   function onKeydown(e: KeyboardEvent) {
@@ -40,6 +42,8 @@
       isolation.up();
     } else if (/^[0-9]$/.test(k)) assembly.newCell(Number(k));
     else if (k in OP_KEYS) assembly.op(OP_KEYS[k]);
+    else if (app.scene.module === "algebra" && (k === "x" || k === "X")) assembly.newVar();
+    else if (app.scene.module === "algebra" && k in ALGEBRA_OPS) assembly.op(ALGEBRA_OPS[k]);
     else if (k === "Enter" || k === "=") assembly.equals();
     else if (k === "Escape") {
       if (app.animating) view.skipReaction();

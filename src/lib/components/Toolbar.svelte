@@ -2,17 +2,27 @@
   import type { Assembly } from "$lib/assembly";
   import type { SceneView } from "$lib/canvas/view";
   import { OP_SYMBOL, app, type Speed } from "$lib/state.svelte";
-  import type { OpName } from "$lib/types";
+  import type { Module, OpName } from "$lib/types";
 
   let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
 
   // Teclado de celular: 1–9 em grade, 0 embaixo.
   const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-  const ops: { op: OpName; title: string }[] = [
+  const ops: { op: OpName; title: string; label?: string }[] = [
     { op: "add", title: "Somar" },
     { op: "sub", title: "Subtrair" },
     { op: "mul", title: "Multiplicar" },
     { op: "div", title: "Dividir" },
+  ];
+  const algebraOps: { op: OpName; title: string; label: string }[] = [
+    { op: "pow", title: "Potência (^)", label: "xⁿ" },
+    { op: "subst", title: "Substituir x por um número (S)", label: "x =" },
+  ];
+  const algebra = $derived(app.scene.module === "algebra");
+  // Caixa-mistério e Frações entram nos seus marcos (M13, M14).
+  const modules: { module: Module; label: string }[] = [
+    { module: "integers", label: "Inteiros" },
+    { module: "algebra", label: "Álgebra" },
   ];
 
   const speeds: { speed: Speed; label: string; title: string }[] = [
@@ -26,6 +36,18 @@
 </script>
 
 <nav class="toolbar">
+  <div class="modules" role="group" aria-label="Módulo">
+    {#each modules as { module, label } (module)}
+      <button
+        title="Módulo {label}"
+        class:active={app.scene.module === module}
+        aria-pressed={app.scene.module === module}
+        disabled={app.locked}
+        onclick={() => assembly.setModule(module)}>{label}</button
+      >
+    {/each}
+  </div>
+
   <div class="tools">
     <button
       class="tool"
@@ -74,17 +96,23 @@
         >{d}</button
       >
     {/each}
+    {#if algebra}
+      <button class="key var" title="Criar caixa x (X)" disabled={app.locked} onclick={() => assembly.newVar()}
+        >x</button
+      >
+    {/if}
   </div>
 
   <hr />
 
-  <div class="ops">
-    {#each ops as { op, title } (op)}
+  <div class="ops" class:compact={algebra}>
+    {#each algebra ? [...ops, ...algebraOps] : ops as { op, title, label } (op)}
       <button
         {title}
         class:active={chosenOp === op}
+        class:word={label !== undefined}
         disabled={app.locked || (kind !== "picked" && kind !== "awaitingB")}
-        onclick={() => assembly.op(op)}>{OP_SYMBOL[op]}</button
+        onclick={() => assembly.op(op)}>{label ?? OP_SYMBOL[op]}</button
       >
     {/each}
     <button
@@ -196,6 +224,18 @@
   .key.zero {
     grid-column: 2;
   }
+  .key.var {
+    font-style: italic;
+  }
+  .modules {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .modules button {
+    height: 32px;
+    font-size: 13px;
+  }
   .ops {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
@@ -204,6 +244,17 @@
   .ops button {
     height: 48px;
     font-size: 26px;
+  }
+  .ops button.word {
+    font-size: 20px;
+  }
+  /* Álgebra: uma linha a mais de operações; mais baixas para caber sem rolar. */
+  .ops.compact button {
+    height: 38px;
+    font-size: 22px;
+  }
+  .ops.compact button.word {
+    font-size: 18px;
   }
   .speeds {
     display: grid;

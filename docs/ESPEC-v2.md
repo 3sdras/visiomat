@@ -16,7 +16,8 @@ As seções 1–7 valem para os marcos M7–M11 e já estão no nível de detalh
 - Uma variável só: **x**. Mais variáveis (x, y, caixas mistas `xy`) ficam para depois da v2.
 
 ## 2. Módulos
-Seletor no topo da barra lateral. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
+Seletor no topo da barra lateral: um botão por módulo disponível (Caixa-mistério e Frações entram nos seus marcos).
+No Álgebra, os botões de operação ficam mais baixos para a linha extra (`xⁿ`, `x =`) caber sem rolar. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
 (tudo em memória, sem salvar em disco). O último módulo usado fica guardado entre sessões.
 
 | Módulo | O que oferece | Marcos |
@@ -132,7 +133,7 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   operando se o estado pedir um, como os dígitos. `± x` monta `−(x)`.
 - Botões novos na grade de operações: `xⁿ` (potência, tecla `^`) e `x =` (substituir, tecla `s`; `=` e `Enter`
   continuam sendo "igual"). Seguem a ordem da conta: A, operação, B.
-- Status, como na v1: `x + 3 _`, `(2x + 6) [x = _]`, `x ^ _`.
+- Status, como na v1: `x + 3 _`, `2x + 6 [x = _]`, `x ^ _`.
 - Abrir célula, trilha, velocidade e passo a passo funcionam como na v1.
 
 ## 7. Interface
@@ -143,7 +144,7 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   itens de um grau, vale a regra da v1 (grade 10×10 esmaecida + número).
 - **Animações novas**:
   - `Pack`: uma segunda embalagem envolve a cópia e ganha faixa e expoente;
-  - `Unpack`: a tampa abre e os itens saem.
+  - `Unpack`: a tampa abre e os itens saem (até o M10, a caixa só some e os itens surgem no lugar dela).
 
   Easing e tempos como na v1.
 - **Zoom semântico** (só front, M9). Por tamanho da caixa na tela:

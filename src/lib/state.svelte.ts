@@ -1,4 +1,4 @@
-import type { CellDto, Level, OpenedDto, OpName, SceneDto, StatusDto } from "./types";
+import type { CellDto, Level, Module, OpenedDto, OpName, SceneDto, StatusDto } from "./types";
 
 export type Tool = "select" | "zoom";
 
@@ -7,6 +7,16 @@ export const SPEEDS = [1, 0.5, 0.2] as const;
 export type Speed = (typeof SPEEDS)[number];
 const SPEED_KEY = "visiomat.speed";
 const STEPPING_KEY = "visiomat.stepping";
+const MODULE_KEY = "visiomat.module";
+
+/** Módulo da última sessão (ESPEC-v2 §2); Inteiros na primeira vez. */
+export function savedModule(): Module {
+  return localStorage.getItem(MODULE_KEY) === "algebra" ? "algebra" : "integers";
+}
+
+export function saveModule(m: Module) {
+  localStorage.setItem(MODULE_KEY, m);
+}
 
 function savedSpeed(): Speed {
   const v = Number(localStorage.getItem(SPEED_KEY));
@@ -21,7 +31,14 @@ export type Mode =
   | { kind: "awaitingNeg" }
   | { kind: "assembled"; mother: number };
 
-export const OP_SYMBOL: Record<OpName, string> = { add: "+", sub: "−", mul: "×", div: "÷" };
+export const OP_SYMBOL: Record<OpName, string> = {
+  add: "+",
+  sub: "−",
+  mul: "×",
+  div: "÷",
+  pow: "^",
+  subst: "x =",
+};
 
 /** Um nível do modo isolamento (ESPEC §5): a célula aberta e o que o Rust mandou dela. */
 export interface IsolationLevel {
@@ -39,7 +56,7 @@ export interface UiStatus {
 
 /** Espelho do estado do Rust mais o estado puramente visual da UI. */
 class AppState {
-  scene = $state.raw<SceneDto>({ cells: [], status: { level: "ok", message: "" } });
+  scene = $state.raw<SceneDto>({ module: savedModule(), cells: [], status: { level: "ok", message: "" } });
   mode = $state.raw<Mode>({ kind: "idle" });
   /** Último erro de regra; vale até a próxima ação do usuário. */
   error = $state.raw<StatusDto | null>(null);
@@ -76,6 +93,7 @@ class AppState {
       case "picked":
         return { level: "info", message: `${value(m.a)} _` };
       case "awaitingB":
+        if (m.op === "subst") return { level: "info", message: `${value(m.a)} [x = _]` };
         return { level: "info", message: `${value(m.a)} ${OP_SYMBOL[m.op]} _` };
       case "awaitingNeg":
         return { level: "info", message: "−_" };

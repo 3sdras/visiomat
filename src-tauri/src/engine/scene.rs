@@ -55,6 +55,10 @@ impl Scene {
         }
     }
 
+    pub fn module(&self) -> Module {
+        self.module
+    }
+
     pub fn cell(&self, id: CellId) -> Option<&Cell> {
         self.cells.get(&id)
     }

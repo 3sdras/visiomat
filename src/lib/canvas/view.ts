@@ -3,8 +3,9 @@ import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
 import type { CellDto, OpenedDto, Script, Step } from "../types";
 import { Camera, type View } from "./camera";
-import { CellView, makeGlobTextures, type GlobTextures, type Highlight } from "./cellView";
-import { LABEL_SPACE, cellLayout } from "./layout";
+import { GlobArt } from "./art";
+import { CellView, type Highlight } from "./cellView";
+import { LABEL_SPACE, cellLayout, dots } from "./layout";
 import { Reaction, type RestTarget } from "./reaction";
 import { theme } from "./theme";
 
@@ -55,7 +56,7 @@ export class SceneView {
   private app: Application | null = null;
   private world = new Container();
   private camera: Camera | null = null;
-  private textures: GlobTextures | null = null;
+  private art: GlobArt | null = null;
   private views = new Map<number, CellView>();
   private cells: CellDto[] = [];
   private picked: number | null = null;
@@ -98,7 +99,7 @@ export class SceneView {
     }
     this.app = app;
     host.appendChild(app.canvas);
-    this.textures = makeGlobTextures(app.renderer);
+    this.art = new GlobArt(app.renderer);
     app.stage.addChild(this.world);
     app.stage.eventMode = "static";
     app.stage.hitArea = app.screen;
@@ -127,8 +128,7 @@ export class SceneView {
     if (this.app) {
       this.app.canvas.removeEventListener("wheel", this.onWheel);
       this.app.destroy(true, { children: true });
-      this.textures?.pos.destroy(true);
-      this.textures?.neg.destroy(true);
+      this.art?.destroy();
     }
     this.app = null;
     this.views.clear();
@@ -160,7 +160,7 @@ export class SceneView {
   async playReaction(motherId: number, before: CellDto[], script: Script, after: CellDto[]) {
     const view = this.views.get(motherId);
     const mother = before.find((c) => c.id === motherId);
-    if (!this.textures || !view || !mother) {
+    if (!this.art || !view || !mother) {
       this.unfreeze();
       return;
     }
@@ -168,10 +168,10 @@ export class SceneView {
     const restDto = after.find((c) => c.tag !== null && !before.some((b) => b.id === c.id));
     const origin = view.container.position;
     const rest = restDto
-      ? { x: restDto.x - origin.x, y: restDto.y - origin.y, count: restDto.globs.length }
+      ? { x: restDto.x - origin.x, y: restDto.y - origin.y }
       : null;
     const reaction = new Reaction(
-      this.textures,
+      this.art,
       view.snapshot(),
       children,
       script,
@@ -196,11 +196,11 @@ export class SceneView {
   /** Mostra a célula aberta no lugar de `anchorId`, com a cena esmaecida. */
   showLevel(anchorId: number, opened: OpenedDto) {
     const anchor = this.views.get(anchorId);
-    if (!this.textures || !this.camera || !anchor) return;
+    if (!this.art || !this.camera || !anchor) return;
     this.saved ??= this.camera.save();
     this.clearLevel();
     const byId = new Map(opened.children.map((c) => [c.id, c]));
-    const view = new CellView(this.textures);
+    const view = new CellView(this.art);
     view.setResolution(this.textResolution());
     view.update(opened.mother, true, (id) => byId.get(id));
     view.container.position.copyFrom(anchor.container.position);
@@ -222,10 +222,10 @@ export class SceneView {
   /** Reexecuta o roteiro da célula aberta; termina de volta na vista aberta. */
   replay(): Promise<void> {
     const iso = this.iso;
-    if (!iso || !this.textures) return Promise.resolve();
+    if (!iso || !this.art) return Promise.resolve();
     this.stopReplay();
     const reaction = new Reaction(
-      this.textures,
+      this.art,
       iso.view.snapshot(),
       iso.opened.children,
       iso.opened.script,
@@ -364,8 +364,8 @@ export class SceneView {
 
   /** Lugar livre à direita de `anchor` para `cell` (ex.: célula resto ao lado do quociente). */
   besidePoint(anchor: CellDto, cell: CellDto) {
-    const aw = cellLayout(anchor.globs.length).width;
-    const cw = cellLayout(cell.globs.length).width;
+    const aw = cellLayout(anchor.globs.map((g) => g.degree)).width;
+    const cw = cellLayout(cell.globs.map((g) => g.degree)).width;
     const x0 = anchor.x + aw / 2 + SPAWN_MARGIN + cw / 2;
     for (let k = 0; k < 20; k++) {
       const p = { x: x0 + k * SPAWN_STEP, y: anchor.y };
@@ -414,7 +414,7 @@ export class SceneView {
   }
 
   private sync() {
-    if (!this.app || !this.textures || this.frozen) return;
+    if (!this.app || !this.art || this.frozen) return;
     const seen = new Set<number>();
     const dragging = this.gesture?.kind === "drag" ? this.gesture.id : null;
     const byId = new Map(this.cells.map((c) => [c.id, c]));
@@ -425,7 +425,7 @@ export class SceneView {
       let view = this.views.get(cell.id);
       const fresh = !view;
       if (!view) {
-        view = new CellView(this.textures);
+        view = new CellView(this.art);
         view.setResolution(this.textResolution());
         const id = cell.id;
         view.container.on("pointerdown", (e) => this.onCellDown(id, e));
@@ -576,6 +576,7 @@ function restTarget(script: Script): RestTarget | null {
   if (!find(script, "spawn")) return null;
   const count = find(script, "setAside")?.globs.length ?? 0;
   const result = find(script, "collapse")?.result.length ?? 0;
-  const x = cellLayout(result).width / 2 + SPAWN_MARGIN + cellLayout(count).width / 2;
-  return { x, y: 0, count };
+  // Divisão com resto: só pontos.
+  const x = cellLayout(dots(result)).width / 2 + SPAWN_MARGIN + cellLayout(dots(count)).width / 2;
+  return { x, y: 0 };
 }

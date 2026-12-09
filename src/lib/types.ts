@@ -3,11 +3,14 @@
 export type Sign = "pos" | "neg";
 export type CellKind = "loose" | "assembled" | "evaluated";
 export type Level = "ok" | "warning" | "error";
-export type OpName = "add" | "sub" | "mul" | "div";
+export type OpName = "add" | "sub" | "mul" | "div" | "pow" | "subst";
+export type Module = "integers" | "algebra";
 
 export interface GlobDto {
   id: number;
   sign: Sign;
+  /** 0 = ponto; ≥ 1 = caixa x^grau. */
+  degree: number;
 }
 
 export interface CellDto {
@@ -31,6 +34,7 @@ export interface StatusDto {
 }
 
 export interface SceneDto {
+  module: Module;
   cells: CellDto[];
   status: StatusDto;
 }
@@ -46,6 +50,8 @@ export type Step =
   | { type: "makeGroups"; markers: number[] }
   | { type: "deal"; moves: [number, number][] }
   | { type: "setAside"; globs: number[] }
+  | { type: "pack"; globs: number[]; by: number }
+  | { type: "unpack"; boxes: [number, number[]][]; flip: boolean }
   | { type: "collapse"; mother: number; result: number[] }
   | { type: "spawn"; cell: number };
 

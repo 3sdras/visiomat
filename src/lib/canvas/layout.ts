@@ -1,7 +1,12 @@
-// Geometria da célula (ESPEC §7): grade de ceil(√n) colunas; n > 100 → 10×10 esmaecida + badge.
+// Geometria da célula (ESPEC §7, ESPEC-v2 §7): uma faixa por grau, do maior (em cima) aos pontos
+// (embaixo); cada faixa em grade de ceil(√n) colunas; pontos > 100 → 10×10 esmaecida + badge.
 
 export const GLOB_R = 9;
+/** Lado da caixa: o espaço de 2×2 pontos. */
+export const BOX = 40;
 const STEP = 24;
+const BOX_STEP = 48;
+const BAND_GAP = 8;
 const PAD = 14;
 const MIN_SIDE = 56;
 const MAX_SHOWN = 100;
@@ -14,30 +19,61 @@ export interface Slot {
 export interface CellLayout {
   width: number;
   height: number;
-  /** Posições relativas ao centro da célula, na ordem dos glóbulos. */
+  /**
+   * Posição de cada item, relativa ao centro da célula, na ordem recebida. Pontos além dos 100
+   * desenhados (`shown[i]` falso) ficam empilhados sob os primeiros.
+   */
   slots: Slot[];
+  shown: boolean[];
+  /** Pontos acima de 100: a faixa de pontos fica esmaecida, com o valor por cima. */
   faded: boolean;
+  /** Centro da faixa de pontos (onde vai o valor quando esmaecida). */
+  badge: Slot;
 }
 
-/** `capped`: acima de 100 glóbulos mostra só a grade 10×10 esmaecida (célula em repouso). */
-export function cellLayout(n: number, capped = true): CellLayout {
-  const faded = capped && n > MAX_SHOWN;
-  const shown = capped ? Math.min(n, MAX_SHOWN) : n;
-  const cols = faded ? 10 : Math.ceil(Math.sqrt(n));
-  const rows = cols === 0 ? 0 : Math.ceil(shown / cols);
-  const slots: Slot[] = [];
-  for (let i = 0; i < shown; i++) {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    slots.push({ x: (col - (cols - 1) / 2) * STEP, y: (row - (rows - 1) / 2) * STEP });
+/** `degrees`: o grau de cada item, na ordem dos glóbulos (0 = ponto). */
+export function cellLayout(degrees: number[], capped = true): CellLayout {
+  const groups = new Map<number, number[]>();
+  degrees.forEach((d, i) => groups.set(d, [...(groups.get(d) ?? []), i]));
+  const bands = [...groups.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([degree, items]) => {
+      const step = degree === 0 ? STEP : BOX_STEP;
+      const faded = capped && degree === 0 && items.length > MAX_SHOWN;
+      const visible = faded ? MAX_SHOWN : items.length;
+      const cols = faded ? 10 : Math.ceil(Math.sqrt(items.length));
+      const rows = Math.ceil(visible / cols);
+      return { degree, items, step, faded, cols, rows, w: cols * step, h: rows * step };
+    });
+  const inner = bands.reduce((s, b) => s + b.h, 0) + BAND_GAP * Math.max(0, bands.length - 1);
+  const slots: Slot[] = new Array(degrees.length);
+  const shown: boolean[] = new Array(degrees.length).fill(true);
+  let badge = { x: 0, y: 0 };
+  let top = -inner / 2;
+  for (const b of bands) {
+    const cy = top + b.h / 2;
+    if (b.degree === 0) badge = { x: 0, y: cy };
+    b.items.forEach((item, k) => {
+      const i = b.faded ? k % MAX_SHOWN : k;
+      const col = i % b.cols;
+      const row = Math.floor(i / b.cols);
+      slots[item] = { x: (col - (b.cols - 1) / 2) * b.step, y: cy + (row - (b.rows - 1) / 2) * b.step };
+      shown[item] = k < MAX_SHOWN || !b.faded;
+    });
+    top += b.h + BAND_GAP;
   }
   return {
-    width: Math.max(MIN_SIDE, cols * STEP + 2 * PAD),
-    height: Math.max(MIN_SIDE, rows * STEP + 2 * PAD),
+    width: Math.max(MIN_SIDE, Math.max(0, ...bands.map((b) => b.w)) + 2 * PAD),
+    height: Math.max(MIN_SIDE, inner + 2 * PAD),
     slots,
-    faded,
+    shown,
+    faded: bands.some((b) => b.faded),
+    badge,
   };
 }
+
+/** `n` pontos (graus todos 0). */
+export const dots = (n: number) => new Array<number>(n).fill(0);
 
 /** Espaço abaixo do corpo ocupado pela pílula do rótulo. */
 export const LABEL_SPACE = 44;

@@ -1,14 +1,35 @@
 //! Comandos Tauri (ESPEC §6). Regra de negócio violada vira status de erro, nunca `Err`.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use tauri::State;
 
-use crate::dto::{EvalDto, LevelDto, OpDto, OpenDto, SceneDto, StatusDto};
+use crate::dto::{EvalDto, LevelDto, ModuleDto, OpDto, OpenDto, SceneDto, StatusDto};
 use crate::engine::cell::CellId;
+use crate::engine::ops::Module;
 use crate::engine::scene::Scene;
 
-pub type SceneState = Mutex<Scene>;
+/// Uma cena por módulo; trocar de módulo guarda a cena do anterior (ESPEC-v2 §11).
+#[derive(Debug, Default)]
+pub struct Workspace {
+    module: Module,
+    scenes: BTreeMap<Module, Scene>,
+}
+
+impl Workspace {
+    pub fn scene(&mut self) -> &mut Scene {
+        let m = self.module;
+        self.scenes.entry(m).or_insert_with(|| Scene::new(m))
+    }
+
+    pub fn set_module(&mut self, module: Module) -> &mut Scene {
+        self.module = module;
+        self.scene()
+    }
+}
+
+pub type SceneState = Mutex<Workspace>;
 
 /// Monta a resposta: erro tem prioridade; senão o status da própria cena.
 pub fn respond<T>(scene: &Scene, result: Result<T, String>) -> SceneDto {
@@ -26,9 +47,17 @@ fn with_scene<T>(
     state: State<'_, SceneState>,
     f: impl FnOnce(&mut Scene) -> Result<T, String>,
 ) -> SceneDto {
-    let mut scene = state.lock().unwrap_or_else(|e| e.into_inner());
-    let result = f(&mut scene);
-    respond(&scene, result)
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    let scene = ws.scene();
+    let result = f(scene);
+    respond(scene, result)
+}
+
+#[tauri::command]
+pub fn set_module(state: State<'_, SceneState>, module: ModuleDto) -> SceneDto {
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    let scene = ws.set_module(module.into());
+    respond(scene, Ok::<(), String>(()))
 }
 
 #[tauri::command]
@@ -39,6 +68,11 @@ pub fn get_scene(state: State<'_, SceneState>) -> SceneDto {
 #[tauri::command]
 pub fn create_cell(state: State<'_, SceneState>, value: i64, x: f64, y: f64) -> SceneDto {
     with_scene(state, |s| s.create_cell(value, x, y))
+}
+
+#[tauri::command]
+pub fn create_var(state: State<'_, SceneState>, x: f64, y: f64) -> SceneDto {
+    with_scene(state, |s| s.create_var(x, y))
 }
 
 #[tauri::command]
@@ -69,8 +103,8 @@ pub fn cancel_assembly(state: State<'_, SceneState>, mother: u64) -> SceneDto {
 
 #[tauri::command]
 pub fn evaluate(state: State<'_, SceneState>, mother: u64) -> EvalDto {
-    let mut scene = state.lock().unwrap_or_else(|e| e.into_inner());
-    evaluate_dto(&mut scene, CellId(mother))
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    evaluate_dto(ws.scene(), CellId(mother))
 }
 
 pub fn evaluate_dto(scene: &mut Scene, mother: CellId) -> EvalDto {
@@ -88,8 +122,8 @@ pub fn evaluate_dto(scene: &mut Scene, mother: CellId) -> EvalDto {
 
 #[tauri::command]
 pub fn open_cell(state: State<'_, SceneState>, path: Vec<u64>) -> OpenDto {
-    let scene = state.lock().unwrap_or_else(|e| e.into_inner());
-    open_dto(&scene, &path)
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    open_dto(ws.scene(), &path)
 }
 
 pub fn open_dto(scene: &Scene, path: &[u64]) -> OpenDto {
@@ -107,6 +141,29 @@ mod tests {
     use super::*;
     use crate::dto::{CellKind, SignDto};
     use crate::engine::expr::Op;
+
+    #[test]
+    fn each_module_keeps_its_own_scene() {
+        let mut ws = Workspace::default();
+        ws.scene().create_cell(3, 0.0, 0.0).unwrap();
+        let r = ws.scene().create_var(0.0, 0.0);
+        assert_eq!(respond(ws.scene(), r).status.message, "não disponível neste módulo");
+
+        let alg = ws.set_module(ModuleDto::Algebra.into());
+        assert!(alg.top_level().is_empty());
+        alg.create_var(0.0, 0.0).unwrap();
+        let dto = respond(alg, Ok::<(), String>(()));
+        assert_eq!(dto.module, ModuleDto::Algebra);
+        assert_eq!(dto.cells[0].label, "x");
+        assert_eq!(dto.cells[0].globs[0].degree, 1);
+
+        let int = ws.set_module(ModuleDto::Integers.into());
+        let dto = respond(int, Ok::<(), String>(()));
+        assert_eq!(dto.module, ModuleDto::Integers);
+        assert_eq!(dto.cells.len(), 1);
+        assert_eq!(dto.cells[0].label, "3");
+        assert_eq!(ws.set_module(Module::Algebra).top_level().len(), 1);
+    }
 
     #[test]
     fn created_cells_reach_the_front() {

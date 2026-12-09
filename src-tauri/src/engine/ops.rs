@@ -30,7 +30,7 @@ pub const ERR_SUBST_NUMBER: &str = "x só pode valer um número";
 pub const ERR_NO_BOX: &str = "não há caixa para abrir";
 
 /// Módulo da cena (ESPEC-v2 §2): decide quais operações valem.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Module {
     #[default]
     Integers,

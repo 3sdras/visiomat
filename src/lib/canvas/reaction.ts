@@ -4,9 +4,10 @@
 import { gsap } from "gsap";
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import type { CellDto, Script, Sign, Step } from "../types";
-import type { GlobTextures, MotherSnapshot } from "./cellView";
+import type { GlobArt } from "./art";
+import type { MotherSnapshot } from "./cellView";
 import { dashedRoundRect } from "./dash";
-import { cellLayout, type Slot } from "./layout";
+import { BOX, cellLayout, dots, type Slot } from "./layout";
 import { theme } from "./theme";
 
 const GAP = 16;
@@ -65,11 +66,10 @@ interface Layout {
   slots: Map<number, Slot>;
 }
 
-/** Célula resto: centro relativo à mãe e quantos glóbulos terá. */
+/** Célula resto: centro relativo à mãe. */
 export interface RestTarget {
   x: number;
   y: number;
-  count: number;
 }
 
 class Frame {
@@ -126,6 +126,7 @@ export class Reaction {
   private frames = new Map<string, Frame>();
   private sprites = new Map<number, Sprite>();
   private sign = new Map<number, Sign>();
+  private degree = new Map<number, number>();
   private pos = new Map<number, Slot>();
   private bins: Bin[] = [];
   private tl = gsap.timeline({ paused: true });
@@ -140,7 +141,7 @@ export class Reaction {
   onWait: ((step: { n: number; total: number } | null) => void) | null = null;
 
   constructor(
-    private textures: GlobTextures,
+    private art: GlobArt,
     snap: MotherSnapshot,
     children: CellDto[],
     script: Script,
@@ -170,6 +171,7 @@ export class Reaction {
       this.bins.push({ key: `c${child.id}`, frame: "cell", globs: dto.globs.map((g) => g.id) });
       dto.globs.forEach((g, i) => {
         this.sign.set(g.id, g.sign);
+        this.degree.set(g.id, g.degree);
         // Acima de 100 só os primeiros estão desenhados; os demais saem de baixo deles.
         const shown = snap.globs.get(dto.globs[i % MANY].id);
         this.addSprite(g.id, snap.globs.get(g.id) ?? shown ?? { x: child.x, y: child.y }, 1);
@@ -288,6 +290,15 @@ export class Reaction {
               this.delay.set(g, off);
             }
             break;
+          case "pack":
+            this.pack(step.globs, step.by, t);
+            effectEnd = Math.max(effectEnd, d * 0.6);
+            layoutAt = Math.max(layoutAt, d * 0.6);
+            break;
+          case "unpack":
+            for (const [box, created] of step.boxes) this.unpack(box, created, step.flip, t);
+            layoutAt = Math.max(layoutAt, d * 0.55);
+            break;
           case "setAside":
             this.move(step.globs, "aside", "none");
             break;
@@ -318,7 +329,7 @@ export class Reaction {
   }
 
   private addSprite(id: number, at: Slot, alpha: number) {
-    const s = new Sprite(this.textures[this.sign.get(id) ?? "pos"]);
+    const s = new Sprite(this.texture(id));
     s.anchor.set(0.5);
     s.position.set(at.x, at.y);
     s.alpha = alpha;
@@ -356,7 +367,8 @@ export class Reaction {
     this.sign.set(id, next);
     const half = this.d * 0.25;
     this.tl.to(s.scale, { x: 0, duration: half, ease: "power1.in" }, t);
-    this.tl.call(() => void (s.texture = this.textures[next]), [], t + half);
+    const texture = this.texture(id);
+    this.tl.call(() => void (s.texture = texture), [], t + half);
     this.tl.to(s.scale, { x: 1, duration: half, ease: "back.out(2)" }, t + half);
   }
 
@@ -379,12 +391,78 @@ export class Reaction {
     created.forEach((id, i) => {
       const from = this.pos.get(source[i]) ?? { x: 0, y: 0 };
       this.sign.set(id, this.sign.get(source[i]) ?? "pos");
+      this.degree.set(id, this.degree.get(source[i]) ?? 0);
       const s = this.addSprite(id, from, 0);
       this.tl.set(s, { x: from.x, y: from.y }, t);
       this.tl.to(s, { alpha: 1, duration: this.d * 0.3 }, t);
       this.tl.fromTo(s.scale, { x: 0.4, y: 0.4 }, { x: 1, y: 1, duration: this.d * 0.3 }, t);
     });
     this.bins.push({ key: `k${trigger}`, frame: "group", globs: [...created] });
+  }
+
+  private texture(id: number) {
+    return this.art.get(this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0);
+  }
+
+  private degrees(ids: number[]) {
+    return ids.map((id) => this.degree.get(id) ?? 0);
+  }
+
+  /** Uma segunda embalagem envolve cada item: ele cresce, ganha faixa e expoente e assenta. */
+  private pack(ids: number[], by: number, t: number) {
+    const d = this.d;
+    const rings = ids.length <= MANY;
+    for (const id of ids) {
+      this.degree.set(id, (this.degree.get(id) ?? 0) + by);
+      const s = this.sprites.get(id);
+      if (!s) continue;
+      const texture = this.texture(id);
+      if (rings) {
+        const at = this.pos.get(id) ?? { x: s.x, y: s.y };
+        const side = BOX + 10;
+        const ring = new Graphics()
+          .roundRect(-side / 2, -side / 2, side, side, 9)
+          .stroke({ width: 2.5, color: theme.text });
+        ring.position.set(at.x, at.y);
+        ring.alpha = 0;
+        this.globLayer.addChild(ring);
+        this.tl.fromTo(ring.scale, { x: 1.9, y: 1.9 }, { x: 1, y: 1, duration: d * 0.3, ease: "power2.in" }, t);
+        this.tl.to(ring, { alpha: 0.9, duration: d * 0.15 }, t);
+        this.tl.to(ring, { alpha: 0, duration: d * 0.2 }, t + d * 0.3);
+      }
+      this.tl.to(s.scale, { x: 1.25, y: 1.25, duration: d * 0.3, ease: "power1.out" }, t);
+      this.tl.call(() => void (s.texture = texture), [], t + d * 0.3);
+      this.tl.to(s.scale, { x: 1, y: 1, duration: d * 0.3, ease: "back.out(2)" }, t + d * 0.3);
+    }
+  }
+
+  /** A caixa some e, no lugar dela, surgem os itens de um grau abaixo (M10 anima a tampa). */
+  private unpack(box: number, created: number[], flip: boolean, t: number) {
+    const d = this.d;
+    const from = this.pos.get(box) ?? { x: 0, y: 0 };
+    const sign = this.sign.get(box) ?? "pos";
+    const deg = (this.degree.get(box) ?? 1) - 1;
+    created.forEach((id) => {
+      this.sign.set(id, flip ? (sign === "pos" ? "neg" : "pos") : sign);
+      this.degree.set(id, deg);
+      const s = this.addSprite(id, from, 0);
+      this.tl.set(s, { x: from.x, y: from.y }, t);
+      this.tl.to(s, { alpha: 1, duration: d * 0.3 }, t + d * 0.2);
+      this.tl.fromTo(s.scale, { x: 0.4, y: 0.4 }, { x: 1, y: 1, duration: d * 0.3 }, t + d * 0.2);
+    });
+    const bs = this.sprites.get(box);
+    if (bs) {
+      this.tl.to(bs.scale, { x: 1.3, y: 1.3, duration: d * 0.35 }, t);
+      this.tl.to(bs, { alpha: 0, duration: d * 0.35 }, t);
+    }
+    // Os itens tomam o lugar da caixa no agrupamento dela.
+    this.bins = this.bins.filter((bin) => {
+      const i = bin.globs.indexOf(box);
+      if (i < 0) return true;
+      bin.globs.splice(i, 1, ...created);
+      return bin.globs.length > 0;
+    });
+    this.pos.delete(box);
   }
 
   private vanish(ids: number[], t: number, detach = true) {
@@ -407,7 +485,7 @@ export class Reaction {
   }
 
   private arrange(): Layout {
-    const items = this.bins.map((b) => ({ b, l: cellLayout(b.globs.length, false) }));
+    const items = this.bins.map((b) => ({ b, l: cellLayout(this.degrees(b.globs), false) }));
     const rows: { items: typeof items; w: number; h: number }[] = [];
     for (const it of items) {
       const row = rows[rows.length - 1];
@@ -449,12 +527,12 @@ export class Reaction {
    */
   private collapsed(): Layout {
     const result = this.bins.find((b) => b.key === "result")?.globs ?? [];
-    const c = cellLayout(result.length);
+    const c = cellLayout(this.degrees(result));
     const slots = new Map<number, Slot>();
-    result.forEach((g, i) => slots.set(g, c.slots[i % c.slots.length]));
+    result.forEach((g, i) => slots.set(g, c.slots[i]));
     const aside = this.bins.find((b) => b.key === "aside");
     if (aside) {
-      const a = cellLayout(aside.globs.length, false);
+      const a = cellLayout(dots(aside.globs.length), false);
       const ax = c.width / 2 + GAP + a.width / 2;
       aside.globs.forEach((g, i) => slots.set(g, { x: ax + a.slots[i].x, y: a.slots[i].y }));
     }
@@ -471,8 +549,9 @@ export class Reaction {
         this.drawBody();
       }, [], at + dur);
       const result = this.bins.find((b) => b.key === "result")?.globs ?? [];
-      if (cellLayout(result.length).faded) {
-        this.tl.to(this.spritesOf(result), { alpha: 0.3, duration: dur }, at);
+      if (cellLayout(this.degrees(result)).faded) {
+        const resultDots = result.filter((g) => (this.degree.get(g) ?? 0) === 0);
+        this.tl.to(this.spritesOf(resultDots), { alpha: 0.3, duration: dur }, at);
       }
     }
 
@@ -512,7 +591,7 @@ export class Reaction {
     const aside = this.bins.find((b) => b.key === "aside");
     if (!aside || !this.rest) return;
     const r = this.rest;
-    const l = cellLayout(aside.globs.length);
+    const l = cellLayout(dots(aside.globs.length));
     const frame = new Frame("cell", { x: r.x, y: r.y, w: l.width, h: l.height }, 0);
     this.frameLayer.addChild(frame.g);
     this.tl.to(frame.r, { a: 1, duration: dur, onUpdate: frame.draw }, t);

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
+use crate::engine::ops::Module;
 use crate::engine::scene::{Level, Opened, Scene, Status};
 use crate::engine::script::Script;
 
@@ -43,6 +44,32 @@ impl From<OpDto> for Op {
             OpDto::Div => Op::Div,
             OpDto::Pow => Op::Pow,
             OpDto::Subst => Op::Subst,
+        }
+    }
+}
+
+/// Módulos disponíveis no front (ESPEC-v2 §2); Caixa-mistério e Frações chegam nos seus marcos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModuleDto {
+    Integers,
+    Algebra,
+}
+
+impl From<ModuleDto> for Module {
+    fn from(m: ModuleDto) -> Module {
+        match m {
+            ModuleDto::Integers => Module::Integers,
+            ModuleDto::Algebra => Module::Algebra,
+        }
+    }
+}
+
+impl From<Module> for ModuleDto {
+    fn from(m: Module) -> ModuleDto {
+        match m {
+            Module::Algebra => ModuleDto::Algebra,
+            _ => ModuleDto::Integers,
         }
     }
 }
@@ -91,6 +118,7 @@ pub struct StatusDto {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SceneDto {
+    pub module: ModuleDto,
     pub cells: Vec<CellDto>,
     pub status: StatusDto,
 }
@@ -156,7 +184,11 @@ impl SceneDto {
             .cells()
             .map(|c| CellDto::new(c, top.contains(&c.id)))
             .collect();
-        SceneDto { cells, status }
+        SceneDto {
+            module: scene.module().into(),
+            cells,
+            status,
+        }
     }
 }
 

@@ -4,16 +4,18 @@ pub mod engine;
 
 use std::sync::Mutex;
 
-use engine::scene::Scene;
+use commands::Workspace;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(Mutex::new(Scene::default()))
+        .manage(Mutex::new(Workspace::default()))
         .invoke_handler(tauri::generate_handler![
             commands::get_scene,
+            commands::set_module,
             commands::create_cell,
+            commands::create_var,
             commands::move_cell,
             commands::delete_cells,
             commands::assemble,
