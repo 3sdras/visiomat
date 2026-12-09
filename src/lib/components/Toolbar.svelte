@@ -16,9 +16,9 @@
   ];
 
   const speeds: { speed: Speed; label: string; title: string }[] = [
-    { speed: 0.5, label: "0,5×", title: "Devagar" },
     { speed: 1, label: "1×", title: "Normal" },
-    { speed: 2, label: "2×", title: "Rápido" },
+    { speed: 0.5, label: "0,5×", title: "Devagar" },
+    { speed: 0.2, label: "0,2×", title: "Bem devagar" },
   ];
 
   const kind = $derived(app.mode.kind);

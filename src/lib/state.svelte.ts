@@ -3,7 +3,7 @@ import type { CellDto, Level, OpenedDto, OpName, SceneDto, StatusDto } from "./t
 export type Tool = "select" | "zoom";
 
 /** Velocidades da animação (multiplicam o tempo das reações). */
-export const SPEEDS = [0.5, 1, 2] as const;
+export const SPEEDS = [1, 0.5, 0.2] as const;
 export type Speed = (typeof SPEEDS)[number];
 const SPEED_KEY = "visiomat.speed";
 
