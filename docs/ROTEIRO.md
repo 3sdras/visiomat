@@ -14,3 +14,28 @@
 4. `7 ÷ 2 =`: distribuição em 2 grupos, quociente 3 e célula "resto" 1 solta; status amarelo.
 5. `6 ÷ 0` e `(−6) ÷ 2`: status vermelho, cena inalterada.
 6. Duplo clique no 16 de `(1 + 7) × 2` mostra 8 e 2 e reexecuta; duplo clique no 8 mostra 1 e 7.
+
+# Marcos da v2 (`ESPEC-v2.md`; um por sessão; commit ao fim de cada)
+
+- [ ] **M7 — Motor algébrico (só Rust, sem UI):** `Poly`, `Glob.degree`, `Expr::Var`, `Op::Pow`/`Op::Subst`, `Module`; formatação (ESPEC-v2 §4.1); roteiros de +, −, oposto, ×, ÷, aⁿ e `[x = n]` com `Pack`/`Unpack`; `simulate` com grau; testes de §4.1 e §5.3. Todos os testes da v1 continuam passando.
+- [ ] **M8 — Caixas na tela:** seletor de módulo (Inteiros fica idêntico à v1), botão e tecla `x`, botões `xⁿ` e `x =`, desenho da caixa (sinal, faixas, expoente), layout por grau, animação de `Pack`.
+- [ ] **M9 — Zoom semântico:** três níveis de detalhe da caixa conforme o tamanho na tela, com transição suave; estrutura de x² por dentro.
+- [ ] **M10 — Substituir `x = n`:** animação de `Unpack` (tampa abre, itens saem), abertura em cascata por grau, história e reabertura com os pontos visíveis no zoom.
+- [ ] **M11 — Potência:** `aⁿ` de ponta a ponta (cópias nascendo dos pontos do expoente, multiplicações encadeadas), inclusive para números (`2³`).
+- [ ] **M12 — Equações (balança):** detalhar ESPEC-v2 §8 no início; montar, operar dos dois lados, detectar "resolvida", Conferir.
+- [ ] **M13 — Caixa-mistério:** detalhar ESPEC-v2 §9 no início; segredo só no Rust, desafios por nível, palpite e revelação.
+- [ ] **M14 — Frações I:** detalhar ESPEC-v2 §10 no início; lupa `Refine`/`Coarsen`, desenho em fatias, soma e subtração pelo MMC.
+- [ ] **M15 — Frações II:** divisão sem resto (`7 ÷ 2 = 3½`), simplificar pelo MDC, multiplicação por fração.
+
+## Critérios de aceite (v2)
+1. Álgebra: `x + x =` mostra duas caixas azuis, `2x`; `x − x =` aniquila as caixas, `0`.
+2. `2 × (x + 3) =` clona caixa e pontos: `2 × (x + 3) = 2x + 6`.
+3. `(x + 1) × (x − 1) =`: nasce uma caixa x² (faixas e `2`), as caixas x se anulam: `x² − 1`.
+4. `x xⁿ 3 =` mostra `x³` com o expoente 3; `x xⁿ 0` dá erro vermelho.
+5. `(2x + 6) ÷ 2 = x + 3`; `(x + 1) ÷ 2` dá erro vermelho, cena inalterada.
+6. `2x + 6 [x = 4]`: as caixas abrem em 4 pontos cada, resultado `14`; `x² [x = −3]` abre em dois níveis e termina com 9 azuis.
+7. Zoom: aproximar uma caixa x² mostra caixas x por dentro; afastar volta à caixa fechada sem salto.
+8. Balança `2x + 6 = 14`: `− 6` e `÷ 2` dos dois lados levam a `x = 4` verde; Conferir confirma.
+9. Caixa-mistério: `[?] + 3` mostra 7 pontos com a caixa fechada; palpite 4 abre a caixa.
+10. Frações: `½ + ⅓` refina para sextos e dá `5/6`; `7 ÷ 2 = 3½`.
+11. O módulo Inteiros passa nos critérios 1–6 da v1 sem nenhuma mudança visível.

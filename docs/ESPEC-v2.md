@@ -1,0 +1,211 @@
+# Especificação — Visiomat v2
+
+Complementa `ESPEC.md` (v1). O que não aparece aqui continua como na v1. Marcos: `ROTEIRO.md`, M7 em diante.
+As seções 1–7 valem para os marcos M7–M11 e já estão no nível de detalhe da v1. As seções 8–10
+(equações, Caixa-mistério, frações) são o desenho geral: cada uma é detalhada no início do seu marco, antes do código.
+
+## 1. Conceito
+- Além dos pontos (glóbulos, ±1), uma célula pode conter **caixas**. Uma caixa é uma variável: guarda uma quantidade
+  que ninguém vê. A caixa azul vale +x e a vermelha vale −x.
+- `2x + 6` é uma célula com 2 caixas e 6 pontos. Caixas e pontos seguem as mesmas regras de sempre: uma caixa azul e
+  uma vermelha se anulam, e caixa com ponto não se anula.
+- **Grau**: multiplicar caixa por caixa embrulha de novo. A caixa x² tem faixas na lateral e o expoente `2` no canto
+  superior direito; x³, x⁴, … seguem o mesmo desenho, com o expoente correspondente. Ponto = grau 0.
+- **Abrir a caixa** (`x = n`): cada caixa despeja n itens de um grau abaixo. Uma caixa x² vira n caixas x, e cada uma
+  delas vira n pontos. Assim a substituição reaproveita a abertura recursiva da v1.
+- Uma variável só: **x**. Mais variáveis (x, y, caixas mistas `xy`) ficam para depois da v2.
+
+## 2. Módulos
+Seletor no topo da barra lateral. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
+(tudo em memória, sem salvar em disco). O último módulo usado fica guardado entre sessões.
+
+| Módulo | O que oferece | Marcos |
+|---|---|---|
+| Inteiros | a v1, sem nenhuma mudança | — |
+| Álgebra | inteiros + caixas, expoentes, potência, `x = n` e equações | M7–M12 |
+| Caixa-mistério | jogo: a caixa guarda um número escondido | M13 |
+| Frações | pontos divididos em partes iguais | M14–M15 |
+
+O motor é um só. O módulo decide quais operações são permitidas e quais teclas aparecem.
+
+## 3. Modelo de dados (Rust)
+```rust
+pub type Degree = u8;                                   // 0 = ponto; 1..=9 = caixa x^grau
+pub struct Poly { terms: BTreeMap<Degree, Q> }          // sem coeficiente zero; vazio = 0
+pub struct Glob { pub id: GlobId, pub sign: Sign, pub degree: Degree }
+pub enum Op { Add, Sub, Mul, Div, Pow, Subst }          // Pow: aⁿ; Subst: a [x = n]
+pub enum Expr { Lit(Q), Var, Neg(Box<Expr>), Bin(Op, Box<Expr>, Box<Expr>) }
+pub enum Module { Integers, Algebra, Mystery, Fractions }
+pub struct Cell { pub value: Poly, /* demais campos como na v1 */ }
+```
+- `value` passa de `Q` para `Poly`. Uma célula sem caixas tem o polinômio de grau 0 e se comporta como na v1.
+- Célula compacta simplificada: para cada grau g com coeficiente c, há exatamente |c| itens de grau g e sinal de c.
+- Coeficientes inteiros nos módulos Inteiros, Álgebra e Caixa-mistério (`Q` com den = 1); frações só no módulo
+  Frações.
+- Limites (erro com a cena inalterada): grau ≤ 9 → "grau grande demais (máximo 9)"; |coeficiente| ≤ 99 em cada grau
+  ≥ 1 → "caixas demais para visualizar"; pontos ≤ 999, como na v1. Em qualquer passo intermediário de um roteiro, no
+  máximo 999 itens.
+
+## 4. Operações no módulo Álgebra
+| Op | Regra | Erro |
+|---|---|---|
+| a + b, a − b, −a | soma termo a termo | — |
+| a × b | distributiva: cada item de B multiplica todos os itens de A | — |
+| aⁿ | a × a × … × a; n é uma célula só de pontos, 1 ≤ n ≤ 9 | n fora de 1..=9 → "v2: expoente de 1 a 9"; n com caixa → "o expoente tem que ser um número" |
+| a ÷ b | b só de pontos, b > 0. Sem caixas em A: como na v1 (resto), mas aceita a < 0 quando a divisão é exata. Com caixas em A: cada coeficiente tem que ser múltiplo de b | b = 0; b com caixa → "v2: só divide por número"; b < 0 → "v2: divisor tem que ser positivo"; coeficiente não múltiplo → "só divide quando cada parte se reparte igualmente" |
+| a [x = n] | substitui x por n em A; n é uma célula só de pontos (pode ser negativa ou 0) | n com caixa → "x só pode valer um número"; A sem caixas → "não há caixa para abrir" |
+
+- O resultado de `[x = n]` entra nas contas seguintes como literal, como o quociente na v1; a substituição continua
+  visível ao abrir a célula.
+- A célula resto da v1 só aparece em divisão sem caixas.
+
+### 4.1 Formatação
+- Polinômio, do maior para o menor grau: `2x² − 3x + 1`; coeficiente 1 omitido (`x`, `−x²`); zero → `0`.
+- Potência com expoente sobrescrito: `x²`, `(x + 1)²`, `2³`, `(−2)²`. Base composta ou negativa vai entre parênteses.
+- Expressão: `×` explícito entre fatores (`2 × (x + 3)`); a juxtaposição (`2x`) só aparece no valor.
+- Substituição: `<expr de A> [x = n]`. Exemplo: `2 × (x + 3) [x = 4] = 14`.
+- Rótulo da célula avaliada: `<expr> = <valor>`, como na v1. Se os dois textos forem iguais (célula `x` solta),
+  mostra só um.
+- Testes obrigatórios: `x + x = 2x`; `x − x = 0`; `2 × (x + 3) = 2x + 6`; `(x + 1) × (x − 1) = x² − 1`;
+  `x × x × x = x³` (avaliado em dois passos); `(x + 1)² = x² + 2x + 1`; `(2x + 6) ÷ 2 = x + 3`;
+  `2 × (x + 3) [x = 4] = 14`; `x² [x = −3] = 9`.
+
+## 5. Roteiros (v2)
+### 5.1 Passos novos
+```rust
+Step::Pack   { globs: Vec<GlobId>, by: Degree }                 // embrulha de novo: grau sobe `by`
+Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)> }              // cada caixa abre em itens de um grau abaixo
+```
+- No `Unpack`, cada caixa some e no lugar dela nascem |n| itens de grau − 1, com sinal = sinal da caixa × sinal de n.
+  Com n = 0, a lista de criados é vazia.
+- Os passos da v1 não mudam, mas agora valem para itens de qualquer grau. `Clone` copia o grau da origem. `Annihilate`
+  só junta pares de mesmo grau e sinais opostos.
+
+### 5.2 Roteiro por operação
+- **+, −, oposto**: como na v1. A aniquilação acontece por grau, numa fase só.
+- **×**:
+  1. `Wrap`;
+  2. para cada item t de B, uma fase `Clone` (cópia de todos os itens de A);
+  3. `Consume` (A e B);
+  4. `Flip` (cópias geradas por itens negativos de B);
+  5. `Pack` (cópias geradas por caixas de B, uma entrada por grau, `by` = grau de t; numa fase só);
+  6. `Merge` (cópias na mãe);
+  7. `Annihilate`, se houver pares;
+  8. `Collapse`.
+
+  Sem caixas, isso se reduz exatamente ao roteiro da v1. Em `(x + 1)(x − 1)` os termos em x se anulam: a diferença
+  de quadrados fica visível.
+- **aⁿ**:
+  1. `Wrap`;
+  2. `Clone` de A para cada ponto de B além do primeiro, uma fase por ponto;
+  3. `Consume` (B);
+  4. n − 1 multiplicações em sequência dentro da mesma mãe, cada uma com o roteiro do × (resultado acumulado × próxima cópia);
+  5. `Collapse`.
+- **÷ com caixas**:
+  1. `Wrap`;
+  2. `MakeGroups` (b);
+  3. rodadas de `Deal` do maior grau para o menor (uma fase por rodada; uma rodada reparte b itens do mesmo grau e sinal);
+  4. `Collapse` (um grupo) com `Consume` (demais grupos e marcadores).
+- **[x = n]**:
+  1. `Wrap`;
+  2. `Consume` (pontos de B);
+  3. para cada grau, do maior até 1, uma fase `Unpack` com todas as caixas daquele grau;
+  4. `Annihilate`, se houver;
+  5. `Collapse`.
+
+### 5.3 Invariantes (cargo test)
+- `simulate` passa a acompanhar o grau de cada item. O multiset final (id, sinal, grau) é idêntico aos `globs` da célula
+  avaliada.
+- Contrato da v1 mantido: no máximo um passo por item em cada fase; nada usado depois de `Consume`, `Annihilate` ou
+  `Unpack`.
+- `Pack` nunca passa do grau 9; `Annihilate` só junta itens de mesmo grau.
+- Testes por amostragem:
+  - todos os pares A, B com A em {a·x + b : a, b ∈ −3..=3} e B em −3..=3, para +, −, × (÷ e `[x = n]` onde válidos);
+  - os produtos (a·x + b)(c·x + d) com coeficientes em −2..=2;
+  - aⁿ para a em −3..=3 e n em 1..=3.
+
+## 6. Interação
+- Tecla e botão **x** (só no Álgebra) criam uma célula com uma caixa, no centro da vista, e a usam como próximo
+  operando se o estado pedir um, como os dígitos. `± x` monta `−(x)`.
+- Botões novos na grade de operações: `xⁿ` (potência, tecla `^`) e `x =` (substituir, tecla `s`; `=` e `Enter`
+  continuam sendo "igual"). Seguem a ordem da conta: A, operação, B.
+- Status, como na v1: `x + 3 _`, `(2x + 6) [x = _]`, `x ^ _`.
+- Abrir célula, trilha, velocidade e passo a passo funcionam como na v1.
+
+## 7. Interface
+- **Caixa**: quadrado arredondado do tamanho de 2×2 pontos, com tampa, um laço e a letra `x`. Azul para +, vermelha
+  para −. A partir do grau 2: faixas na lateral (uma por grau acima de 1, até 3 faixas visíveis) e o expoente no canto
+  superior direito.
+- **Layout da célula**: uma faixa por grau, do maior (em cima) para o menor; os pontos sempre embaixo. Acima de 100
+  itens de um grau, vale a regra da v1 (grade 10×10 esmaecida + número).
+- **Animações novas**:
+  - `Pack`: uma segunda embalagem envolve a cópia e ganha faixa e expoente;
+  - `Unpack`: a tampa abre e os itens saem.
+
+  Easing e tempos como na v1.
+- **Zoom semântico** (só front, M9). Por tamanho da caixa na tela:
+  - menor que ~24 px: um bloco com `x`;
+  - normal: a caixa fechada;
+  - maior que ~96 px: a caixa fica translúcida e mostra a estrutura de dentro. Uma caixa x² mostra caixas x lado a
+    lado com reticências, porque a quantidade é desconhecida. Uma caixa cujo valor é conhecido (ao reabrir uma
+    `[x = n]` ou no Caixa-mistério depois de revelar) mostra os pontos.
+
+  As transições entre os níveis são suaves, sem salto.
+- Painel direito e barra de status como na v1, com o valor formatado.
+
+## 8. Equações — balança (M12; detalhar no início do marco)
+- Item novo de nível superior: **equação**. Duas células, esquerda e direita, numa moldura de balança com `=` no meio.
+  É montada como uma conta: A, botão `⚖ =`, B.
+- **Mesma operação nos dois lados**: escolher a equação, uma operação (+ − × ÷) e uma célula c. Rust aplica `lado op c`
+  dos dois lados, e as duas reações animam juntas.
+- **Erros**: × 0 → "multiplicar por 0 apaga a equação"; ÷ que não reparte igualmente em algum dos lados.
+- **Resolvida**: um lado é uma única caixa x e o outro é só pontos. O status fica verde com `x = 4` e aparece o botão
+  "Conferir", que faz `[x = 4]` no lado original.
+- **Casos especiais**:
+  - `0 = 0` → "toda x serve";
+  - `0 = 5` → "nenhum x serve".
+
+  Equações de grau ≥ 2 podem ser montadas e operadas, mas não têm detecção de "resolvida".
+
+## 9. Caixa-mistério (M13; detalhar no início do marco)
+- **O segredo**: cada rodada tem um número s guardado só no Rust e nunca enviado ao front antes de revelar. É
+  sorteado em 1..=9, ou definido pelo professor num campo protegido.
+- **As contas**: funcionam com s. O resultado aparece em pontos, mas as caixas dos operandos continuam fechadas
+  (`[?] + 3` mostra 7 pontos).
+- **Palpite**: o jogador digita um número. Rust compara: errou → tremida e "não é"; acertou → todas as caixas
+  abrem com `Unpack` e aparecem os pontos.
+- **Desafios gerados pelo Rust, em níveis**:
+  1. `[?] + a`
+  2. `k × [?]`
+  3. `k × [?] + a`
+  4. duas caixas e subtração
+
+  Mostra pontuação e sequência de acertos.
+
+## 10. Frações (M14–M15; detalhar no início do marco)
+- **Unidade e lupa**: o ponto continua valendo 1. A **lupa** (`Refine(d)`, d em 2..=12) divide cada ponto de uma célula
+  em d partes iguais, desenhadas como fatias de um círculo; a célula passa a ter denominador d.
+  `Coarsen` junta d partes de volta num ponto inteiro. "Simplificar" usa o MDC.
+- **Passos novos**:
+  - `Refine { globs, created: Vec<Vec<GlobId>> }`
+  - `Coarsen { groups: Vec<(Vec<GlobId>, GlobId)> }`
+- **Soma e subtração**: Rust refina as duas células até o MMC dos denominadores (uma fase `Refine` por célula), depois
+  segue a v1.
+- **Divisão sem resto**: o que sobra é refinado em b partes e repartido: `7 ÷ 2 = 3½`. Multiplicação por fração e
+  frações com caixas (`½x`) ficam no M15 ou depois.
+- **Limites**: denominador ≤ 12; no máximo 999 partes por célula.
+
+## 11. Comandos Tauri (novos)
+- `set_module(module) -> SceneDto` (a cena do módulo);
+- `create_var(x, y)`;
+- `assemble(a, op, b)` aceita `Pow` e `Subst`;
+- M12: `make_equation(a, b)`, `apply_both(eq, op, c)`;
+- M13: `new_challenge(level)`, `guess(n)`;
+- M14: `refine(cell, d)`, `coarsen(cell)`.
+
+DTO: `GlobDto` ganha `degree`; `CellDto.value` vira texto formatado pelo Rust (o front nunca calcula).
+Violação de regra continua sendo status de erro com a cena inalterada.
+
+## 12. Preparado para depois da v2 (NÃO implementar)
+Mais variáveis e caixas mistas (`xy`); divisão por polinômio; fatoração guiada; equações de 2º grau; frações com
+caixas além de `½x`; mãe montada como operando; encadeamento com precedência; desfazer; salvar e abrir cena.
