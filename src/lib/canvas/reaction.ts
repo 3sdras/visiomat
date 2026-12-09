@@ -135,6 +135,9 @@ export class Reaction {
   /** Atraso de cada glóbulo na fase tocada atual (cascata dentro de um lote). */
   private delay = new Map<number, number>();
   private finish: (() => void) | null = null;
+  private stepping = false;
+  /** Passo a passo: avisa a pausa depois da fase `n` de `total` (null ao seguir). */
+  onWait: ((step: { n: number; total: number } | null) => void) | null = null;
 
   constructor(
     private textures: GlobTextures,
@@ -189,8 +192,25 @@ export class Reaction {
     this.tl.timeScale(speed);
   }
 
+  /** Liga ou desliga a pausa entre fases; desligar no meio segue a reação. */
+  setStepping(on: boolean) {
+    this.stepping = on;
+    if (!on) this.next();
+  }
+
+  /** Passo a passo: toca a próxima fase. */
+  next() {
+    if (!this.tl.paused() || !this.finish) return;
+    this.onWait?.(null);
+    this.tl.play();
+  }
+
   play(): Promise<void> {
-    for (const group of this.phases) this.phase(group);
+    const total = this.phases.length;
+    this.phases.forEach((group, i) => {
+      this.phase(group);
+      if (i < total - 1) this.tl.call(() => this.wait(i + 1, total), [], this.t);
+    });
     return new Promise((resolve) => {
       this.finish = resolve;
       this.tl.call(() => this.skip(), [], this.t + 0.05);
@@ -198,8 +218,15 @@ export class Reaction {
     });
   }
 
+  private wait(n: number, total: number) {
+    if (!this.stepping) return;
+    this.tl.pause();
+    this.onWait?.({ n, total });
+  }
+
   /** Pula para o fim: quem chamou `play` segue direto para o estado final. */
   skip() {
+    this.onWait?.(null);
     this.tl.kill();
     this.finish?.();
     this.finish = null;

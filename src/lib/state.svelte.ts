@@ -6,6 +6,7 @@ export type Tool = "select" | "zoom";
 export const SPEEDS = [1, 0.5, 0.2] as const;
 export type Speed = (typeof SPEEDS)[number];
 const SPEED_KEY = "visiomat.speed";
+const STEPPING_KEY = "visiomat.stepping";
 
 function savedSpeed(): Speed {
   const v = Number(localStorage.getItem(SPEED_KEY));
@@ -44,6 +45,9 @@ class AppState {
   error = $state.raw<StatusDto | null>(null);
   tool = $state<Tool>("select");
   #speed = $state<Speed>(savedSpeed());
+  #stepping = $state(localStorage.getItem(STEPPING_KEY) === "1");
+  /** Passo a passo: reação parada depois da fase `n` de `total`. */
+  step = $state.raw<{ n: number; total: number } | null>(null);
   /** Reação em curso: a entrada do usuário fica bloqueada. */
   animating = $state(false);
   /** Trilha do modo isolamento (`cena › 16 › 8`); null fora dele. */
@@ -59,7 +63,11 @@ class AppState {
     if (this.error) return this.error;
     const iso = this.isolation?.at(-1);
     if (iso) {
-      const hint = this.animating ? "…" : "— duplo clique abre um filho, Esc volta";
+      const hint = this.step
+        ? `— passo ${this.step.n} de ${this.step.total}: Espaço avança, Esc volta`
+        : this.animating
+          ? "…"
+          : "— duplo clique abre um filho, Esc volta";
       return { level: "info", message: `${iso.label} ${hint}` };
     }
     const m = this.mode;
@@ -73,6 +81,10 @@ class AppState {
         return { level: "info", message: "−_" };
       case "assembled": {
         const label = this.cell(m.mother)?.label ?? "";
+        if (this.step) {
+          const { n, total } = this.step;
+          return { level: "info", message: `${label} — passo ${n} de ${total}: Espaço avança, Esc pula` };
+        }
         return this.animating
           ? { level: "info", message: `${label} … (Esc pula)` }
           : { level: "ok", message: `${label} — clique em =` };
@@ -90,6 +102,16 @@ class AppState {
   set speed(s: Speed) {
     this.#speed = s;
     localStorage.setItem(SPEED_KEY, String(s));
+  }
+
+  get stepping() {
+    return this.#stepping;
+  }
+
+  /** Passo a passo ligado ou não; vale também para as próximas sessões. */
+  set stepping(on: boolean) {
+    this.#stepping = on;
+    localStorage.setItem(STEPPING_KEY, on ? "1" : "0");
   }
 
   cell(id: number): CellDto | undefined {

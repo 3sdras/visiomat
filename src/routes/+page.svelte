@@ -16,6 +16,7 @@
     move: (id, x, y) => assembly.move(id, x, y),
     open: (id) => isolation.open(id),
     openChild: (id) => isolation.openChild(id),
+    step: (at) => (app.step = at),
   });
   const assembly: Assembly = new Assembly(view);
   const isolation: Isolation = new Isolation(view);
@@ -32,6 +33,7 @@
     const k = e.key;
     if (k === "v" || k === "V") app.tool = "select";
     else if (k === "z" || k === "Z") app.tool = "zoom";
+    else if ((k === " " || k === "ArrowRight") && app.step) view.nextStep();
     else if (app.isolation) {
       // No isolamento só Esc (sobe um nível) faz algo além das ferramentas.
       if (k !== "Escape") return;

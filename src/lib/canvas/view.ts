@@ -27,6 +27,8 @@ export interface ViewHandlers {
   move(id: number, x: number, y: number): void;
   /** Duplo clique numa célula da cena. */
   open(id: number): void;
+  /** Passo a passo: reação parada depois da fase `n` de `total`; null quando segue. */
+  step(at: { n: number; total: number } | null): void;
   /** Duplo clique num filho da célula aberta. */
   openChild(id: number): void;
 }
@@ -74,6 +76,7 @@ export class SceneView {
   /** Reação do `=` em curso (Esc pula para o fim). */
   private current: Reaction | null = null;
   private speed = 1;
+  private stepping = false;
   /** Filho da célula aberta sob o último pointerdown. */
   private isoHit: number | null = null;
   private lastTap = { id: -1, t: 0 };
@@ -179,7 +182,7 @@ export class SceneView {
     view.container.visible = false;
     this.world.addChild(reaction.container);
     this.current = reaction;
-    reaction.setSpeed(this.speed);
+    this.prepare(reaction);
     try {
       await reaction.play();
     } finally {
@@ -230,13 +233,14 @@ export class SceneView {
       this.textResolution(),
     );
     reaction.container.position.copyFrom(iso.view.container.position);
-    reaction.setSpeed(this.speed);
+    this.prepare(reaction);
     iso.view.container.visible = false;
     this.isoLayer.addChild(reaction.container);
     return new Promise((resolve) => {
       const done = () => {
         if (this.replaying?.reaction !== reaction) return;
         this.replaying = null;
+        this.handlers.step(null);
         reaction.destroy();
         iso.view.container.visible = true;
         resolve();
@@ -294,6 +298,25 @@ export class SceneView {
     this.speed = speed;
     this.current?.setSpeed(speed);
     this.replaying?.reaction.setSpeed(speed);
+  }
+
+  /** Passo a passo: pausa entre as fases; muda também a reação que estiver tocando. */
+  setStepping(on: boolean) {
+    this.stepping = on;
+    this.current?.setStepping(on);
+    this.replaying?.reaction.setStepping(on);
+  }
+
+  /** Passo a passo: toca a próxima fase da reação parada. */
+  nextStep() {
+    this.current?.next();
+    this.replaying?.reaction.next();
+  }
+
+  private prepare(reaction: Reaction) {
+    reaction.setSpeed(this.speed);
+    reaction.setStepping(this.stepping);
+    reaction.onWait = (at) => this.handlers.step(at);
   }
 
   /** Esc durante a reação do `=`: vai direto ao resultado. */

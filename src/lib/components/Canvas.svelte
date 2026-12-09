@@ -19,10 +19,17 @@
   });
   $effect(() => view.setTool(app.tool));
   $effect(() => view.setSpeed(app.speed));
+  $effect(() => view.setStepping(app.stepping));
 </script>
 
 <div class="canvas" bind:this={host}>
   <Trail {isolation} />
+  {#if app.step}
+    <button class="next" onclick={() => view.nextStep()} title="Próximo passo (Espaço ou →)">
+      Próximo passo
+      <span class="count">{app.step.n}/{app.step.total}</span>
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -34,5 +41,30 @@
   }
   .canvas :global(canvas) {
     display: block;
+  }
+  .next {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 18px;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--accent);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .next:hover {
+    background: var(--control-hover);
+  }
+  .count {
+    color: var(--muted);
+    font-weight: 500;
   }
 </style>

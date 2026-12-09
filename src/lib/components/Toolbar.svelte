@@ -111,6 +111,13 @@
       >
     {/each}
   </div>
+  <button
+    class="stepping"
+    class:active={app.stepping}
+    aria-pressed={app.stepping}
+    title="Parar entre as fases da animação (Espaço avança)"
+    onclick={() => (app.stepping = !app.stepping)}>Passo a passo</button
+  >
 </nav>
 
 <style>
@@ -203,7 +210,8 @@
     grid-template-columns: repeat(3, 1fr);
     gap: 6px;
   }
-  .speeds button {
+  .speeds button,
+  .stepping {
     height: 36px;
     font-size: 14px;
   }
