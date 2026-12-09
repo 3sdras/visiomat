@@ -25,7 +25,6 @@ class AppState {
   /** Último erro de regra; vale até a próxima ação do usuário. */
   error = $state.raw<StatusDto | null>(null);
   tool = $state<Tool>("select");
-  newValue = $state(1);
   topLevel = $derived(this.scene.cells.filter((c) => c.topLevel));
   /** Célula escolhida como A, se houver. */
   picked = $derived(

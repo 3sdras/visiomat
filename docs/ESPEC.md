@@ -104,7 +104,7 @@ Status: Error tem prioridade; senão Warning se houver ≥ 2 itens de nível sup
 
 ## 7. Interface
 - Grid: toolbar esquerda estreita | canvas | painel direito ~260 px; barra de status embaixo em largura total. Dark UI, alto contraste.
-- Toolbar: V (selecionar/arrastar), Z (zoom; Alt = afastar), resetar câmera, Nova célula (+ seletor 0–9, padrão 1), `+ − × ÷`, `±`, `=`. Botões só habilitados quando válidos no estado atual.
+- Toolbar: Selecionar (V), Zoom (Z; Alt = afastar) e Centralizar câmera, com ícone e nome; Nova célula como teclado numérico 0–9 (cada tecla cria a célula, como as teclas `0`–`9`); `+ − × ÷`, `±`, `=`. Botões só habilitados quando válidos no estado atual.
 - Câmera: pan arrastando o fundo (V) ou Espaço+arrastar; scroll = zoom suave no cursor; limites 0,25–4.
 - Painel direito: uma linha por item de nível superior com o rótulo; clique centraliza a câmera nele.
 - Célula: glóbulos em grade de ceil(√n) colunas; célula cresce com a grade; n > 100 → grade 10×10 esmaecida + badge numérico. Mãe montada: borda tracejada; avaliada: sólida. Rótulo em pílula abaixo; ajustar `resolution` do texto ao zoom. Célula resto: pílula "resto".

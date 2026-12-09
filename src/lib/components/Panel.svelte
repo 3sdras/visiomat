@@ -8,7 +8,7 @@
 <aside class="panel">
   <h2>Na cena</h2>
   {#if app.topLevel.length === 0}
-    <p class="empty">Nenhuma célula. Use a bolinha azul da barra à esquerda.</p>
+    <p class="empty">Nenhuma célula. Use o teclado numérico à esquerda.</p>
   {/if}
   <ul>
     {#each app.topLevel as cell (cell.id)}

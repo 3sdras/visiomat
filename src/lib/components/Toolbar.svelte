@@ -6,7 +6,8 @@
 
   let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
 
-  const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  // Teclado de celular: 1–9 em grade, 0 embaixo.
+  const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
   const ops: { op: OpName; title: string }[] = [
     { op: "add", title: "Somar" },
     { op: "sub", title: "Subtrair" },
@@ -19,80 +20,94 @@
 </script>
 
 <nav class="toolbar">
-  <button
-    class:active={app.tool === "select"}
-    title="Selecionar e arrastar"
-    onclick={() => (app.tool = "select")}>V</button
-  >
-  <button
-    class:active={app.tool === "zoom"}
-    title="Zoom (Alt = afastar)"
-    onclick={() => (app.tool = "zoom")}>Z</button
-  >
-  <button title="Resetar câmera" onclick={() => view.resetCamera()}>↺</button>
-
-  <hr />
-
-  <button class="new" title="Nova célula" onclick={() => assembly.newCell(app.newValue)}>
-    <span class="dot"></span>
-  </button>
-  <select title="Valor da nova célula" bind:value={app.newValue}>
-    {#each digits as d (d)}
-      <option value={d}>{d}</option>
-    {/each}
-  </select>
-
-  <hr />
-
-  {#each ops as { op, title } (op)}
+  <div class="tools">
     <button
-      {title}
-      class:active={chosenOp === op}
-      disabled={kind !== "picked" && kind !== "awaitingB"}
-      onclick={() => assembly.op(op)}>{OP_SYMBOL[op]}</button
+      class="tool"
+      class:active={app.tool === "select"}
+      title="Selecionar e arrastar (V)"
+      onclick={() => (app.tool = "select")}
     >
-  {/each}
-  <button
-    title="Oposto"
-    class:active={kind === "awaitingNeg"}
-    disabled={kind !== "idle" && kind !== "awaitingNeg"}
-    onclick={() => assembly.neg()}>±</button
-  >
-  <button title="Igual" disabled={kind !== "assembled"} onclick={() => assembly.equals()}
-    >=</button
-  >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 3l14 8-6 1.5L10 19z" />
+      </svg>
+      Selecionar
+    </button>
+    <button
+      class="tool"
+      class:active={app.tool === "zoom"}
+      title="Zoom: clique aproxima, Alt+clique afasta (Z)"
+      onclick={() => (app.tool = "zoom")}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10" cy="10" r="6" />
+        <path d="M14.5 14.5L20 20" />
+      </svg>
+      Zoom
+    </button>
+    <button class="tool" title="Voltar a câmera ao início" onclick={() => view.resetCamera()}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="7" />
+        <circle cx="12" cy="12" r="1.5" />
+        <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+      </svg>
+      Centralizar
+    </button>
+  </div>
+
+  <hr />
+
+  <h2>Nova célula</h2>
+  <div class="keypad">
+    {#each digits as d (d)}
+      <button class="key" class:zero={d === 0} title="Criar célula {d}" onclick={() => assembly.newCell(d)}
+        >{d}</button
+      >
+    {/each}
+  </div>
+
+  <hr />
+
+  <div class="ops">
+    {#each ops as { op, title } (op)}
+      <button
+        {title}
+        class:active={chosenOp === op}
+        disabled={kind !== "picked" && kind !== "awaitingB"}
+        onclick={() => assembly.op(op)}>{OP_SYMBOL[op]}</button
+      >
+    {/each}
+    <button
+      title="Oposto"
+      class:active={kind === "awaitingNeg"}
+      disabled={kind !== "idle" && kind !== "awaitingNeg"}
+      onclick={() => assembly.neg()}>±</button
+    >
+    <button title="Igual" disabled={kind !== "assembled"} onclick={() => assembly.equals()}
+      >=</button
+    >
+  </div>
 </nav>
 
 <style>
   .toolbar {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: 12px 0;
+    gap: 8px;
+    padding: 12px 10px;
     overflow-y: auto;
     background: var(--panel);
     border-right: 1px solid var(--line);
   }
-  button,
-  select {
+  button {
     flex: none;
-    width: 60px;
-    height: 48px;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--control);
     color: var(--text);
     font: inherit;
-    font-size: 26px;
     font-weight: 600;
     line-height: 1;
     cursor: pointer;
-  }
-  select {
-    height: 40px;
-    font-size: 20px;
-    text-align: center;
   }
   button.active {
     border-color: var(--accent);
@@ -106,18 +121,62 @@
   button:not(:disabled):hover {
     background: var(--control-hover);
   }
+  .tools {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .tool {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  h2 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .keypad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .key {
+    height: 40px;
+    font-size: 20px;
+  }
+  .key.zero {
+    grid-column: 2;
+  }
+  .ops {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .ops button {
+    height: 48px;
+    font-size: 26px;
+  }
   hr {
-    width: 44px;
+    width: 100%;
     border: 0;
     border-top: 1px solid var(--line);
-    margin: 4px 0;
-  }
-  .dot {
-    display: inline-block;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--pos);
-    box-shadow: 0 0 0 3px var(--control), 0 0 0 4px var(--text);
+    margin: 2px 0;
   }
 </style>
