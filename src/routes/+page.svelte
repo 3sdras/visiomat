@@ -1,36 +1,47 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import * as api from "$lib/api";
+  import { Assembly } from "$lib/assembly";
   import { app } from "$lib/state.svelte";
   import { SceneView } from "$lib/canvas/view";
+  import type { OpName } from "$lib/types";
   import Canvas from "$lib/components/Canvas.svelte";
   import Panel from "$lib/components/Panel.svelte";
   import StatusBar from "$lib/components/StatusBar.svelte";
   import Toolbar from "$lib/components/Toolbar.svelte";
 
   const view = new SceneView({
-    select: (id) => (app.selected = id),
-    move: (id, x, y) => app.run(api.moveCell(id, x, y)),
+    click: (id) => assembly.clickCell(id),
+    background: () => assembly.cancel(),
+    move: (id, x, y) => assembly.move(id, x, y),
   });
+  const assembly = new Assembly(view);
 
-  onMount(() => {
-    app.run(api.getScene());
-  });
+  onMount(() => assembly.load());
 
+  const OP_KEYS: Record<string, OpName> = { "+": "add", "-": "sub", "*": "mul", "/": "div" };
+
+  /** Teclado (ESPEC §5). */
   function onKeydown(e: KeyboardEvent) {
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
-    if ((e.key === "Delete" || e.key === "Backspace") && app.selected !== null) {
-      e.preventDefault();
-      app.run(api.deleteCells([app.selected]));
-    }
+    if (e.metaKey || e.ctrlKey) return;
+    const k = e.key;
+    if (/^[0-9]$/.test(k)) assembly.newCell(Number(k));
+    else if (k in OP_KEYS) assembly.op(OP_KEYS[k]);
+    else if (k === "Enter" || k === "=") assembly.equals();
+    else if (k === "Escape") assembly.cancel();
+    else if (k === "Delete" || k === "Backspace") assembly.remove();
+    else if (k === "v" || k === "V") app.tool = "select";
+    else if (k === "z" || k === "Z") app.tool = "zoom";
+    else return;
+    e.preventDefault();
   }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
 <div class="app">
-  <Toolbar {view} />
+  <Toolbar {view} {assembly} />
   <Canvas {view} />
   <Panel {view} />
   <StatusBar />

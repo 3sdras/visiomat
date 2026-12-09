@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "$lib/state.svelte";
 
-  const status = $derived(app.scene.status);
+  const status = $derived(app.status);
 </script>
 
 <footer class="status {status.level}">
@@ -25,6 +25,12 @@
     height: 10px;
     border-radius: 50%;
     background: var(--ok);
+  }
+  .ok {
+    color: var(--ok);
+  }
+  .info .dot {
+    background: var(--muted);
   }
   .warning {
     color: var(--warning);

@@ -16,6 +16,10 @@ pub fn run() {
             commands::create_cell,
             commands::move_cell,
             commands::delete_cells,
+            commands::assemble,
+            commands::assemble_neg,
+            commands::cancel_assembly,
+            commands::evaluate,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

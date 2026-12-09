@@ -2,7 +2,7 @@
 
 - [x] **M1 — Motor (só Rust, sem UI):** Q, Expr + formatação, Cell, operações e validações, geração de roteiros, `simulate`, todos os testes da ESPEC §3 e §4.3.
 - [x] **M2 — Cena estática:** comandos Tauri de células, layout Svelte (toolbar, painel, status), PixiJS com células e glóbulos, criar/mover/apagar, câmera pan/zoom.
-- [ ] **M3 — Montagem:** máquina de estados da ESPEC §5, assemble/cancel/evaluate SEM animação (troca direta de estado), teclado.
+- [x] **M3 — Montagem:** máquina de estados da ESPEC §5, assemble/cancel/evaluate SEM animação (troca direta de estado), teclado.
 - [ ] **M4 — Animação:** intérprete roteiro → timeline GSAP para as cinco operações, tremida de erro.
 - [ ] **M5 — Abrir célula:** modo isolamento, replay, trilha, abertura recursiva.
 - [ ] **M6 — Acabamento:** critérios de aceite abaixo, desempenho com 999 glóbulos, polimento visual.

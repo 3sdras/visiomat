@@ -3,6 +3,7 @@
 export type Sign = "pos" | "neg";
 export type CellKind = "loose" | "assembled" | "evaluated";
 export type Level = "ok" | "warning" | "error";
+export type OpName = "add" | "sub" | "mul" | "div";
 
 export interface GlobDto {
   id: number;
@@ -18,6 +19,7 @@ export interface CellDto {
   y: number;
   kind: CellKind;
   children: number[];
+  opSymbol: string | null;
   topLevel: boolean;
   tag: string | null;
   identity: string | null;

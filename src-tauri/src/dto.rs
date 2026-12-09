@@ -1,8 +1,9 @@
 //! Formato de fio entre Rust e front (ESPEC §6). O front só desenha o que chega aqui.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::engine::cell::{Cell, CellState, Sign};
+use crate::engine::expr::Op;
 use crate::engine::scene::{Level, Scene, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -18,6 +19,27 @@ pub enum CellKind {
     Loose,
     Assembled,
     Evaluated,
+}
+
+/// Operação binária pedida pelo front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OpDto {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+impl From<OpDto> for Op {
+    fn from(op: OpDto) -> Op {
+        match op {
+            OpDto::Add => Op::Add,
+            OpDto::Sub => Op::Sub,
+            OpDto::Mul => Op::Mul,
+            OpDto::Div => Op::Div,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -46,6 +68,8 @@ pub struct CellDto {
     pub kind: CellKind,
     /// Filhos de uma mãe montada; vazio nos demais casos.
     pub children: Vec<u64>,
+    /// Símbolo da operação de uma mãe montada (`−` também para o oposto).
+    pub op_symbol: Option<String>,
     pub top_level: bool,
     pub tag: Option<String>,
     /// `7 = 2 × 3 + 1` para quociente e resto de divisão com resto.
@@ -80,12 +104,14 @@ impl From<Status> for StatusDto {
 
 impl CellDto {
     fn new(cell: &Cell, top_level: bool) -> Self {
-        let (kind, children) = match &cell.state {
-            CellState::Loose => (CellKind::Loose, vec![]),
-            CellState::Assembled { children, .. } => {
-                (CellKind::Assembled, children.iter().map(|c| c.0).collect())
-            }
-            CellState::Evaluated { .. } => (CellKind::Evaluated, vec![]),
+        let (kind, children, op_symbol) = match &cell.state {
+            CellState::Loose => (CellKind::Loose, vec![], None),
+            CellState::Assembled { op, children } => (
+                CellKind::Assembled,
+                children.iter().map(|c| c.0).collect(),
+                Some(op.map_or("−", Op::symbol).to_string()),
+            ),
+            CellState::Evaluated { .. } => (CellKind::Evaluated, vec![], None),
         };
         let globs = cell
             .globs
@@ -107,6 +133,7 @@ impl CellDto {
             y: cell.y,
             kind,
             children,
+            op_symbol,
             top_level,
             tag: cell.tag.clone(),
             identity: cell.division_identity(),

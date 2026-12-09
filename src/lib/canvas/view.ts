@@ -2,7 +2,8 @@ import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
 import type { CellDto } from "../types";
 import { Camera } from "./camera";
-import { CellView, makeGlobTextures, type GlobTextures } from "./cellView";
+import { CellView, makeGlobTextures, type GlobTextures, type Highlight } from "./cellView";
+import { cellLayout } from "./layout";
 import { theme } from "./theme";
 
 const DRAG_THRESHOLD = 4;
@@ -11,7 +12,8 @@ const SPAWN_STEP = 110;
 const SPAWN_MARGIN = 50;
 
 export interface ViewHandlers {
-  select(id: number | null): void;
+  click(id: number): void;
+  background(): void;
   move(id: number, x: number, y: number): void;
 }
 
@@ -30,7 +32,9 @@ export class SceneView {
   private textures: GlobTextures | null = null;
   private views = new Map<number, CellView>();
   private cells: CellDto[] = [];
-  private selected: number | null = null;
+  private picked: number | null = null;
+  private candidates = false;
+  private hovered: number | null = null;
   private tool: Tool = "select";
   private gesture: Gesture | null = null;
   private space = false;
@@ -90,9 +94,11 @@ export class SceneView {
     this.views.clear();
   }
 
-  render(cells: CellDto[], selected: number | null) {
+  /** `candidates`: o estado pede um operando; a célula sob o cursor ganha destaque. */
+  render(cells: CellDto[], picked: number | null, candidates: boolean) {
     this.cells = cells;
-    this.selected = selected;
+    this.picked = picked;
+    this.candidates = candidates;
     this.sync();
   }
 
@@ -112,30 +118,47 @@ export class SceneView {
   /** Lugar livre perto do centro da vista para uma célula nova. */
   spawnPoint() {
     const c = this.camera?.center() ?? { x: 0, y: 0 };
-    const free = (x: number, y: number) =>
-      [...this.views.values()].every((v) => {
-        const p = v.container.position;
-        return (
-          Math.abs(p.x - x) > v.width / 2 + SPAWN_MARGIN ||
-          Math.abs(p.y - y) > v.height / 2 + SPAWN_MARGIN
-        );
-      });
     for (let r = 0; r < 20; r++) {
       for (let i = -r; i <= r; i++) {
         for (let j = -r; j <= r; j++) {
           if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
           const p = { x: c.x + i * SPAWN_STEP, y: c.y + j * SPAWN_STEP };
-          if (free(p.x, p.y)) return p;
+          if (this.isFree(p.x, p.y)) return p;
         }
       }
     }
     return c;
   }
 
+  /** Lugar livre à direita de `anchor` para `cell` (ex.: célula resto ao lado do quociente). */
+  besidePoint(anchor: CellDto, cell: CellDto) {
+    const aw = cellLayout(anchor.globs.length).width;
+    const cw = cellLayout(cell.globs.length).width;
+    const x0 = anchor.x + aw / 2 + SPAWN_MARGIN + cw / 2;
+    for (let k = 0; k < 20; k++) {
+      const p = { x: x0 + k * SPAWN_STEP, y: anchor.y };
+      if (this.isFree(p.x, p.y, cell.id)) return p;
+    }
+    return { x: x0, y: anchor.y };
+  }
+
+  private isFree(x: number, y: number, ignore?: number) {
+    return [...this.views].every(([id, v]) => {
+      if (id === ignore) return true;
+      const p = v.container.position;
+      return (
+        Math.abs(p.x - x) > v.width / 2 + SPAWN_MARGIN ||
+        Math.abs(p.y - y) > v.height / 2 + SPAWN_MARGIN
+      );
+    });
+  }
+
   private sync() {
     if (!this.app || !this.textures) return;
     const seen = new Set<number>();
     const dragging = this.gesture?.kind === "drag" ? this.gesture.id : null;
+    const byId = new Map(this.cells.map((c) => [c.id, c]));
+    const lookup = (id: number) => byId.get(id);
     for (const cell of this.cells) {
       if (!cell.topLevel) continue;
       seen.add(cell.id);
@@ -145,11 +168,13 @@ export class SceneView {
         view.setResolution(this.textResolution());
         const id = cell.id;
         view.container.on("pointerdown", (e) => this.onCellDown(id, e));
+        view.container.on("pointerover", () => this.setHovered(id));
+        view.container.on("pointerout", () => this.setHovered(null));
         this.views.set(id, view);
         this.world.addChild(view.container);
       }
-      view.update(cell, cell.id === dragging);
-      view.setSelected(cell.id === this.selected);
+      view.update(cell, cell.id === dragging, lookup);
+      view.setHighlight(this.highlightOf(cell.id));
     }
     for (const [id, view] of this.views) {
       if (!seen.has(id)) {
@@ -157,6 +182,17 @@ export class SceneView {
         this.views.delete(id);
       }
     }
+  }
+
+  private highlightOf(id: number): Highlight {
+    if (id === this.picked) return "picked";
+    if (this.candidates && id === this.hovered) return "candidate";
+    return "none";
+  }
+
+  private setHovered(id: number | null) {
+    this.hovered = id;
+    for (const [vid, v] of this.views) v.setHighlight(this.highlightOf(vid));
   }
 
   private textResolution() {
@@ -218,11 +254,11 @@ export class SceneView {
     this.gesture = null;
     this.updateCursor();
     if (g.kind === "pan") {
-      if (!g.moved) this.handlers.select(null);
+      if (!g.moved) this.handlers.background();
       return;
     }
     if (!g.moved) {
-      this.handlers.select(g.id);
+      this.handlers.click(g.id);
       return;
     }
     const p = this.views.get(g.id)?.container.position;

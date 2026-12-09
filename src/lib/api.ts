@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { SceneDto } from "./types";
+import type { OpName, SceneDto } from "./types";
 
 export const getScene = () => invoke<SceneDto>("get_scene");
 
@@ -11,3 +11,13 @@ export const moveCell = (id: number, x: number, y: number) =>
 
 export const deleteCells = (ids: number[]) =>
   invoke<SceneDto>("delete_cells", { ids });
+
+export const assemble = (a: number, op: OpName, b: number) =>
+  invoke<SceneDto>("assemble", { a, op, b });
+
+export const assembleNeg = (a: number) => invoke<SceneDto>("assemble_neg", { a });
+
+export const cancelAssembly = (mother: number) =>
+  invoke<SceneDto>("cancel_assembly", { mother });
+
+export const evaluate = (mother: number) => invoke<SceneDto>("evaluate", { mother });

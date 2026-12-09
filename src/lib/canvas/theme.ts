@@ -3,6 +3,7 @@ export const theme = {
   cellFill: 0x1a2130,
   cellStroke: 0x5a6a8a,
   selected: 0xffd54a,
+  candidate: 0x9ec5ff,
   pos: 0x3d8bff,
   neg: 0xff4d5e,
   text: 0xe8ecf4,

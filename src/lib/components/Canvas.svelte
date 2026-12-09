@@ -11,7 +11,10 @@
     return () => view.destroy();
   });
 
-  $effect(() => view.render(app.scene.cells, app.selected));
+  $effect(() => {
+    const k = app.mode.kind;
+    view.render(app.scene.cells, app.picked, k === "awaitingB" || k === "awaitingNeg");
+  });
   $effect(() => view.setTool(app.tool));
 </script>
 

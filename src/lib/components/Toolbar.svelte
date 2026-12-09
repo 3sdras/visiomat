@@ -1,25 +1,21 @@
 <script lang="ts">
-  import * as api from "$lib/api";
-  import { app } from "$lib/state.svelte";
+  import type { Assembly } from "$lib/assembly";
   import type { SceneView } from "$lib/canvas/view";
+  import { OP_SYMBOL, app } from "$lib/state.svelte";
+  import type { OpName } from "$lib/types";
 
-  let { view }: { view: SceneView } = $props();
+  let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
 
   const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-  // Habilitados pela máquina de estados no M3.
-  const ops = [
-    { symbol: "+", title: "Somar" },
-    { symbol: "−", title: "Subtrair" },
-    { symbol: "×", title: "Multiplicar" },
-    { symbol: "÷", title: "Dividir" },
-    { symbol: "±", title: "Oposto" },
-    { symbol: "=", title: "Igual" },
+  const ops: { op: OpName; title: string }[] = [
+    { op: "add", title: "Somar" },
+    { op: "sub", title: "Subtrair" },
+    { op: "mul", title: "Multiplicar" },
+    { op: "div", title: "Dividir" },
   ];
 
-  function newCell() {
-    const p = view.spawnPoint();
-    app.run(api.createCell(app.newValue, p.x, p.y));
-  }
+  const kind = $derived(app.mode.kind);
+  const chosenOp = $derived(app.mode.kind === "awaitingB" ? app.mode.op : null);
 </script>
 
 <nav class="toolbar">
@@ -37,7 +33,7 @@
 
   <hr />
 
-  <button class="new" title="Nova célula" onclick={newCell}>
+  <button class="new" title="Nova célula" onclick={() => assembly.newCell(app.newValue)}>
     <span class="dot"></span>
   </button>
   <select title="Valor da nova célula" bind:value={app.newValue}>
@@ -48,9 +44,23 @@
 
   <hr />
 
-  {#each ops as op (op.symbol)}
-    <button title={op.title} disabled>{op.symbol}</button>
+  {#each ops as { op, title } (op)}
+    <button
+      {title}
+      class:active={chosenOp === op}
+      disabled={kind !== "picked" && kind !== "awaitingB"}
+      onclick={() => assembly.op(op)}>{OP_SYMBOL[op]}</button
+    >
   {/each}
+  <button
+    title="Oposto"
+    class:active={kind === "awaitingNeg"}
+    disabled={kind !== "idle" && kind !== "awaitingNeg"}
+    onclick={() => assembly.neg()}>±</button
+  >
+  <button title="Igual" disabled={kind !== "assembled"} onclick={() => assembly.equals()}
+    >=</button
+  >
 </nav>
 
 <style>

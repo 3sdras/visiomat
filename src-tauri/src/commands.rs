@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use tauri::State;
 
-use crate::dto::{LevelDto, SceneDto, StatusDto};
+use crate::dto::{LevelDto, OpDto, SceneDto, StatusDto};
 use crate::engine::cell::CellId;
 use crate::engine::scene::Scene;
 
@@ -50,6 +50,27 @@ pub fn move_cell(state: State<'_, SceneState>, id: u64, x: f64, y: f64) -> Scene
 pub fn delete_cells(state: State<'_, SceneState>, ids: Vec<u64>) -> SceneDto {
     let ids: Vec<CellId> = ids.into_iter().map(CellId).collect();
     with_scene(state, |s| s.delete_cells(&ids))
+}
+
+#[tauri::command]
+pub fn assemble(state: State<'_, SceneState>, a: u64, op: OpDto, b: u64) -> SceneDto {
+    with_scene(state, |s| s.assemble(CellId(a), op.into(), CellId(b)))
+}
+
+#[tauri::command]
+pub fn assemble_neg(state: State<'_, SceneState>, a: u64) -> SceneDto {
+    with_scene(state, |s| s.assemble_neg(CellId(a)))
+}
+
+#[tauri::command]
+pub fn cancel_assembly(state: State<'_, SceneState>, mother: u64) -> SceneDto {
+    with_scene(state, |s| s.cancel_assembly(CellId(mother)))
+}
+
+/// No M4 passa a devolver também o roteiro (ESPEC §6).
+#[tauri::command]
+pub fn evaluate(state: State<'_, SceneState>, mother: u64) -> SceneDto {
+    with_scene(state, |s| s.evaluate(CellId(mother)))
 }
 
 #[cfg(test)]
@@ -131,6 +152,8 @@ mod tests {
         let mother = dto.cells.iter().find(|c| c.id == m.0).unwrap();
         assert_eq!(mother.kind, CellKind::Assembled);
         assert_eq!(mother.children, vec![a.0, b.0]);
+        assert_eq!(mother.op_symbol.as_deref(), Some("÷"));
+        assert_eq!(mother.label, "7 ÷ 2");
         assert!(
             dto.cells
                 .iter()
@@ -145,5 +168,86 @@ mod tests {
         assert_eq!(rest.kind, CellKind::Evaluated);
         assert_eq!(rest.label, "resto de 7 ÷ 2 = 1");
         assert_eq!(rest.identity.as_deref(), Some("7 = 2 × 3 + 1"));
+    }
+
+    #[test]
+    fn op_comes_from_front_as_lowercase_name() {
+        let ops: Vec<OpDto> = serde_json::from_str(r#"["add","sub","mul","div"]"#).unwrap();
+        let ops: Vec<Op> = ops.into_iter().map(Op::from).collect();
+        assert_eq!(ops, vec![Op::Add, Op::Sub, Op::Mul, Op::Div]);
+        assert!(serde_json::from_str::<OpDto>(r#""pow""#).is_err());
+    }
+
+    #[test]
+    fn assemble_then_evaluate() {
+        let mut s = Scene::default();
+        let (a, b) = (
+            s.create_cell(3, 0.0, 0.0).unwrap(),
+            s.create_cell(5, 0.0, 0.0).unwrap(),
+        );
+        let r = s.assemble(a, OpDto::Add.into(), b);
+        let m = r.clone().unwrap();
+        let dto = respond(&s, r);
+        assert_eq!(dto.status.level, LevelDto::Ok);
+        let r = s.evaluate(m);
+        let dto = respond(&s, r);
+        let [c] = &dto.cells[..] else {
+            panic!("esperava só a célula avaliada");
+        };
+        assert_eq!(c.id, m.0);
+        assert_eq!(c.kind, CellKind::Evaluated);
+        assert_eq!(c.label, "3 + 5 = 8");
+        assert_eq!(c.op_symbol, None);
+    }
+
+    #[test]
+    fn opposite_mother_uses_minus_symbol() {
+        let mut s = Scene::default();
+        let a = s.create_cell(3, 0.0, 0.0).unwrap();
+        let m = s.assemble_neg(a).unwrap();
+        let dto = respond(&s, Ok::<(), String>(()));
+        let mother = dto.cells.iter().find(|c| c.id == m.0).unwrap();
+        assert_eq!(mother.op_symbol.as_deref(), Some("−"));
+        assert_eq!(mother.label, "−(3)");
+    }
+
+    #[test]
+    fn invalid_division_is_error_status_with_scene_unchanged() {
+        for (a, b, msg) in [
+            (6, 0, "não existe divisão por zero"),
+            (-6, 2, "v1: divisão só com naturais"),
+        ] {
+            let mut s = Scene::default();
+            let (ca, cb) = (
+                s.create_cell(a, 0.0, 0.0).unwrap(),
+                s.create_cell(b, 0.0, 0.0).unwrap(),
+            );
+            let before = respond(&s, Ok::<(), String>(())).cells;
+            let r = s.assemble(ca, OpDto::Div.into(), cb);
+            let dto = respond(&s, r);
+            assert_eq!(dto.status.level, LevelDto::Error);
+            assert_eq!(dto.status.message, msg);
+            assert_eq!(dto.cells, before);
+        }
+    }
+
+    #[test]
+    fn cancel_and_evaluate_errors() {
+        let mut s = Scene::default();
+        let (a, b) = (
+            s.create_cell(3, 1.0, 2.0).unwrap(),
+            s.create_cell(5, 3.0, 4.0).unwrap(),
+        );
+        let before = respond(&s, Ok::<(), String>(())).cells;
+        let m = s.assemble(a, OpDto::Sub.into(), b).unwrap();
+        let r = s.cancel_assembly(m);
+        assert_eq!(respond(&s, r).cells, before);
+
+        let r = s.evaluate(a);
+        let dto = respond(&s, r);
+        assert_eq!(dto.status.level, LevelDto::Error);
+        assert_eq!(dto.status.message, "essa célula não está montada");
+        let r = s.cancel_assembly(a);
+        assert_eq!(respond(&s, r).status.level, LevelDto::Error);
     }
 }

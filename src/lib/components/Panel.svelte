@@ -14,7 +14,7 @@
     {#each app.topLevel as cell (cell.id)}
       <li>
         <button
-          class:selected={cell.id === app.selected}
+          class:selected={cell.id === app.picked}
           title="Centralizar"
           onclick={() => view.centerOn(cell.x, cell.y)}
         >
