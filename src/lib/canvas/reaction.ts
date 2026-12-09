@@ -184,6 +184,11 @@ export class Reaction {
     this.drawBody();
   }
 
+  /** `speed` multiplica o andamento (0,5 = metade da velocidade); pode mudar no meio. */
+  setSpeed(speed: number) {
+    this.tl.timeScale(speed);
+  }
+
   play(): Promise<void> {
     for (const group of this.phases) this.phase(group);
     return new Promise((resolve) => {

@@ -73,6 +73,7 @@ export class SceneView {
   private replaying: { reaction: Reaction; done: () => void } | null = null;
   /** Reação do `=` em curso (Esc pula para o fim). */
   private current: Reaction | null = null;
+  private speed = 1;
   /** Filho da célula aberta sob o último pointerdown. */
   private isoHit: number | null = null;
   private lastTap = { id: -1, t: 0 };
@@ -178,6 +179,7 @@ export class SceneView {
     view.container.visible = false;
     this.world.addChild(reaction.container);
     this.current = reaction;
+    reaction.setSpeed(this.speed);
     try {
       await reaction.play();
     } finally {
@@ -228,6 +230,7 @@ export class SceneView {
       this.textResolution(),
     );
     reaction.container.position.copyFrom(iso.view.container.position);
+    reaction.setSpeed(this.speed);
     iso.view.container.visible = false;
     this.isoLayer.addChild(reaction.container);
     return new Promise((resolve) => {
@@ -240,7 +243,7 @@ export class SceneView {
       };
       this.replaying = { reaction, done };
       void reaction.play().then(() =>
-        gsap.delayedCall(REPLAY_HOLD, () => {
+        gsap.delayedCall(REPLAY_HOLD / this.speed, () => {
           if (this.replaying?.reaction !== reaction) return;
           done();
           gsap.fromTo(iso.view.container, { alpha: 0 }, { alpha: 1, duration: 0.3 });
@@ -284,6 +287,13 @@ export class SceneView {
     const double = id === this.lastTap.id && now - this.lastTap.t < DOUBLE_CLICK_MS;
     this.lastTap = double ? { id: -1, t: 0 } : { id, t: now };
     return double;
+  }
+
+  /** Velocidade das reações; muda também a que estiver tocando. */
+  setSpeed(speed: number) {
+    this.speed = speed;
+    this.current?.setSpeed(speed);
+    this.replaying?.reaction.setSpeed(speed);
   }
 
   /** Esc durante a reação do `=`: vai direto ao resultado. */

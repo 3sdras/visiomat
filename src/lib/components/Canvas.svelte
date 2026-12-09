@@ -18,6 +18,7 @@
     view.render(app.scene.cells, app.picked, k === "awaitingB" || k === "awaitingNeg");
   });
   $effect(() => view.setTool(app.tool));
+  $effect(() => view.setSpeed(app.speed));
 </script>
 
 <div class="canvas" bind:this={host}>

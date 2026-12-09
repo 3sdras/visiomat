@@ -2,6 +2,16 @@ import type { CellDto, Level, OpenedDto, OpName, SceneDto, StatusDto } from "./t
 
 export type Tool = "select" | "zoom";
 
+/** Velocidades da animação (multiplicam o tempo das reações). */
+export const SPEEDS = [0.5, 1, 2] as const;
+export type Speed = (typeof SPEEDS)[number];
+const SPEED_KEY = "visiomat.speed";
+
+function savedSpeed(): Speed {
+  const v = Number(localStorage.getItem(SPEED_KEY));
+  return SPEEDS.find((s) => s === v) ?? 1;
+}
+
 /** Estados da montagem (ESPEC §5). */
 export type Mode =
   | { kind: "idle" }
@@ -33,6 +43,7 @@ class AppState {
   /** Último erro de regra; vale até a próxima ação do usuário. */
   error = $state.raw<StatusDto | null>(null);
   tool = $state<Tool>("select");
+  #speed = $state<Speed>(savedSpeed());
   /** Reação em curso: a entrada do usuário fica bloqueada. */
   animating = $state(false);
   /** Trilha do modo isolamento (`cena › 16 › 8`); null fora dele. */
@@ -70,6 +81,16 @@ class AppState {
         return this.scene.status;
     }
   });
+
+  get speed() {
+    return this.#speed;
+  }
+
+  /** Escolha do usuário; vale também para as próximas sessões. */
+  set speed(s: Speed) {
+    this.#speed = s;
+    localStorage.setItem(SPEED_KEY, String(s));
+  }
 
   cell(id: number): CellDto | undefined {
     return this.scene.cells.find((c) => c.id === id);

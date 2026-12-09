@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Assembly } from "$lib/assembly";
   import type { SceneView } from "$lib/canvas/view";
-  import { OP_SYMBOL, app } from "$lib/state.svelte";
+  import { OP_SYMBOL, app, type Speed } from "$lib/state.svelte";
   import type { OpName } from "$lib/types";
 
   let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
@@ -13,6 +13,12 @@
     { op: "sub", title: "Subtrair" },
     { op: "mul", title: "Multiplicar" },
     { op: "div", title: "Dividir" },
+  ];
+
+  const speeds: { speed: Speed; label: string; title: string }[] = [
+    { speed: 0.5, label: "0,5×", title: "Devagar" },
+    { speed: 1, label: "1×", title: "Normal" },
+    { speed: 2, label: "2×", title: "Rápido" },
   ];
 
   const kind = $derived(app.mode.kind);
@@ -90,6 +96,20 @@
     <button title="Igual" disabled={app.locked || kind !== "assembled"} onclick={() => assembly.equals()}
       >=</button
     >
+  </div>
+
+  <hr />
+
+  <h2>Velocidade</h2>
+  <div class="speeds">
+    {#each speeds as { speed, label, title } (speed)}
+      <button
+        title="{title} ({label})"
+        class:active={app.speed === speed}
+        aria-pressed={app.speed === speed}
+        onclick={() => (app.speed = speed)}>{label}</button
+      >
+    {/each}
   </div>
 </nav>
 
@@ -177,6 +197,15 @@
   .ops button {
     height: 48px;
     font-size: 26px;
+  }
+  .speeds {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .speeds button {
+    height: 36px;
+    font-size: 14px;
   }
   hr {
     width: 100%;
