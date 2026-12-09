@@ -1,4 +1,4 @@
-# Especificação — Álgebra Visual v1
+# Especificação — Visiomat v1
 
 ## 1. Conceito
 - Número inteiro = célula (retângulo arredondado) com glóbulos: azul = +1, vermelho = −1. Célula vazia = 0.

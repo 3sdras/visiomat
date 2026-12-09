@@ -33,7 +33,7 @@
     title="Zoom (Alt = afastar)"
     onclick={() => (app.tool = "zoom")}>Z</button
   >
-  <button title="Resetar câmera" onclick={() => view.resetCamera()}>⟲</button>
+  <button title="Resetar câmera" onclick={() => view.resetCamera()}>↺</button>
 
   <hr />
 
@@ -59,25 +59,29 @@
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    padding: 10px 0;
+    padding: 12px 0;
+    overflow-y: auto;
     background: var(--panel);
     border-right: 1px solid var(--line);
   }
   button,
   select {
-    width: 44px;
-    height: 40px;
+    flex: none;
+    width: 60px;
+    height: 48px;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--control);
     color: var(--text);
     font: inherit;
-    font-size: 18px;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1;
     cursor: pointer;
   }
   select {
-    height: 32px;
-    font-size: 15px;
+    height: 40px;
+    font-size: 20px;
     text-align: center;
   }
   button.active {
@@ -85,22 +89,23 @@
     color: var(--accent);
   }
   button:disabled {
-    opacity: 0.35;
+    color: var(--muted);
+    opacity: 0.85;
     cursor: default;
   }
   button:not(:disabled):hover {
     background: var(--control-hover);
   }
   hr {
-    width: 32px;
+    width: 44px;
     border: 0;
     border-top: 1px solid var(--line);
     margin: 4px 0;
   }
   .dot {
     display: inline-block;
-    width: 16px;
-    height: 16px;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
     background: var(--pos);
     box-shadow: 0 0 0 3px var(--control), 0 0 0 4px var(--text);

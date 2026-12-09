@@ -59,7 +59,7 @@
     --warning: #ffcc33;
     --error: #ff5a66;
     display: grid;
-    grid-template-columns: 64px 1fr 260px;
+    grid-template-columns: 80px 1fr 260px;
     grid-template-rows: 1fr 32px;
     height: 100vh;
     color: var(--text);

@@ -1,4 +1,4 @@
-# Álgebra Visual
+# Visiomat
 
 App desktop (macOS/Linux/Windows) que mostra aritmética como células com glóbulos animados.
 Especificação: `docs/ESPEC.md`. Marcos: `docs/ROTEIRO.md`. Trabalhe só no marco indicado.
