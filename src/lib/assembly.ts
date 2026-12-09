@@ -1,5 +1,6 @@
 // Máquina de estados de montagem (ESPEC §5). Decide a próxima chamada ao Rust; nunca faz conta.
 
+import { tick } from "svelte";
 import * as api from "./api";
 import type { SceneView } from "./canvas/view";
 import { app } from "./state.svelte";
@@ -141,20 +142,27 @@ export class Assembly {
   }
 
   private async assemble(a: number, op: OpName, b: number) {
-    this.settle(await app.run(api.assemble(a, op, b)), [a, b]);
+    await this.settle(await app.run(api.assemble(a, op, b)), [a, b]);
   }
 
   private async assembleNeg(a: number) {
-    this.settle(await app.run(api.assembleNeg(a)), [a]);
+    await this.settle(await app.run(api.assembleNeg(a)), [a]);
   }
 
-  /** Depois de montar: acha a mãe recém-nascida; em erro, treme os operandos e volta a Ocioso. */
-  private settle(scene: SceneDto | null, operands: number[]) {
+  /**
+   * Depois de montar: acha a mãe recém-nascida e, se ela cobrir outra célula, empurra-a para
+   * o lugar livre mais próximo; em erro, treme os operandos e volta a Ocioso.
+   */
+  private async settle(scene: SceneDto | null, operands: number[]) {
     const mother = ok(scene)
       ? scene.cells.find((c) => c.kind === "assembled" && c.children.includes(operands[0]))
       : undefined;
     if (!mother) this.view.shake(operands);
     app.mode = mother ? { kind: "assembled", mother: mother.id } : { kind: "idle" };
+    if (!mother) return;
+    await tick();
+    const p = this.view.freeSpot(mother.id);
+    if (p) await app.run(api.moveCell(mother.id, p.x, p.y));
   }
 
   /** Ação do usuário: ignorada durante a reação; senão limpa o erro anterior e roda em fila. */

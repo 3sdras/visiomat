@@ -4,7 +4,7 @@ import type { Tool } from "../state.svelte";
 import type { CellDto, OpenedDto, Script, Step } from "../types";
 import { Camera, type View } from "./camera";
 import { CellView, makeGlobTextures, type GlobTextures, type Highlight } from "./cellView";
-import { cellLayout } from "./layout";
+import { LABEL_SPACE, cellLayout } from "./layout";
 import { Reaction, type RestTarget } from "./reaction";
 import { theme } from "./theme";
 
@@ -13,6 +13,9 @@ const ZOOM_CLICK = 1.5;
 const SPAWN_STEP = 110;
 const SPAWN_MARGIN = 50;
 const DOUBLE_CLICK_MS = 350;
+/** Passo da busca por lugar livre e folga lateral entre células. */
+const NUDGE_STEP = 40;
+const NUDGE_GAP = 24;
 /** Opacidade da cena atrás do modo isolamento. */
 const DIMMED = 0.15;
 /** Pausa no resultado antes de voltar à vista aberta. */
@@ -68,6 +71,8 @@ export class SceneView {
   /** Câmera antes de entrar no isolamento. */
   private saved: View | null = null;
   private replaying: { reaction: Reaction; done: () => void } | null = null;
+  /** Reação do `=` em curso (Esc pula para o fim). */
+  private current: Reaction | null = null;
   /** Filho da célula aberta sob o último pointerdown. */
   private isoHit: number | null = null;
   private lastTap = { id: -1, t: 0 };
@@ -172,9 +177,11 @@ export class SceneView {
     reaction.container.position.copyFrom(origin);
     view.container.visible = false;
     this.world.addChild(reaction.container);
+    this.current = reaction;
     try {
       await reaction.play();
     } finally {
+      this.current = null;
       reaction.destroy();
       view.container.visible = true;
       this.unfreeze();
@@ -279,6 +286,11 @@ export class SceneView {
     return double;
   }
 
+  /** Esc durante a reação do `=`: vai direto ao resultado. */
+  skipReaction() {
+    this.current?.skip();
+  }
+
   /** Tremida curta de erro nas células envolvidas. */
   shake(ids: number[]) {
     for (const id of ids) {
@@ -329,6 +341,34 @@ export class SceneView {
     return { x: x0, y: anchor.y };
   }
 
+  /** Lugar livre mais próximo para a célula `id`; null se onde está não cobre nenhuma outra. */
+  freeSpot(id: number) {
+    const view = this.views.get(id);
+    if (!view) return null;
+    const fits = (x: number, y: number) =>
+      [...this.views].every(([oid, o]) => {
+        if (oid === id) return true;
+        const dx = Math.abs(o.container.x - x);
+        const dy = Math.abs(o.container.y - y);
+        return dx >= (o.footprint + view.footprint) / 2 + NUDGE_GAP || dy >= (o.height + view.height) / 2 + LABEL_SPACE;
+      });
+    const { x, y } = view.container.position;
+    if (fits(x, y)) return null;
+    for (let r = 1; r <= 50; r++) {
+      let best: { x: number; y: number } | null = null;
+      for (let i = -r; i <= r; i++) {
+        for (let j = -r; j <= r; j++) {
+          if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+          const p = { x: x + i * NUDGE_STEP, y: y + j * NUDGE_STEP };
+          if (!fits(p.x, p.y)) continue;
+          if (!best || Math.hypot(p.x - x, p.y - y) < Math.hypot(best.x - x, best.y - y)) best = p;
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
   private isFree(x: number, y: number, ignore?: number) {
     return [...this.views].every(([id, v]) => {
       if (id === ignore) return true;
@@ -350,6 +390,7 @@ export class SceneView {
       if (!cell.topLevel) continue;
       seen.add(cell.id);
       let view = this.views.get(cell.id);
+      const fresh = !view;
       if (!view) {
         view = new CellView(this.textures);
         view.setResolution(this.textResolution());
@@ -360,7 +401,11 @@ export class SceneView {
         this.views.set(id, view);
         this.world.addChild(view.container);
       }
-      view.update(cell, cell.id === dragging, lookup);
+      // Mudança de lugar vinda do Rust (empurrão, erro ao mover): desliza até lá.
+      const glide =
+        !fresh && cell.id !== dragging && (view.container.x !== cell.x || view.container.y !== cell.y);
+      view.update(cell, cell.id === dragging || glide, lookup);
+      if (glide) gsap.to(view.container, { x: cell.x, y: cell.y, duration: 0.35, ease: "power2.out" });
       view.setHighlight(this.highlightOf(cell.id));
     }
     for (const [id, view] of this.views) {

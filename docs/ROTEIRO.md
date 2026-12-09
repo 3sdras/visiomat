@@ -5,7 +5,7 @@
 - [x] **M3 — Montagem:** máquina de estados da ESPEC §5, assemble/cancel/evaluate SEM animação (troca direta de estado), teclado.
 - [x] **M4 — Animação:** intérprete roteiro → timeline GSAP para as cinco operações, tremida de erro.
 - [x] **M5 — Abrir célula:** modo isolamento, replay, trilha, abertura recursiva.
-- [ ] **M6 — Acabamento:** critérios de aceite abaixo, desempenho com 999 glóbulos, polimento visual.
+- [x] **M6 — Acabamento:** critérios de aceite abaixo, desempenho com 999 glóbulos, polimento visual.
 
 ## Critérios de aceite (M6)
 1. `3 + 5 =` pelo teclado: mãe tracejada, animação, célula 8 compacta com `3 + 5 = 8`.

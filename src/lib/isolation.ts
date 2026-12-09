@@ -11,16 +11,19 @@ export class Isolation {
     const cell = app.cell(id);
     const k = app.mode.kind;
     if (app.isolation || app.animating || (k !== "idle" && k !== "picked")) return;
-    if (cell?.kind !== "evaluated" || !cell.topLevel) return;
+    if (!cell?.topLevel || cell.kind === "assembled") return;
     app.mode = { kind: "idle" };
-    void this.enter([], { id, value: cell.value, label: cell.label });
+    // Célula solta: o Rust responde que não há história; a célula treme.
+    void this.enter([], { id, value: cell.value, label: cell.label }).then((opened) => {
+      if (!opened) this.view.shake([id]);
+    });
   }
 
   /** Duplo clique num filho da célula aberta. */
   openChild(id: number) {
     const levels = app.isolation;
     const child = levels?.at(-1)?.opened.children.find((c) => c.id === id);
-    if (!levels || app.animating || child?.kind !== "evaluated") return;
+    if (!levels || app.animating || !child) return;
     void this.enter(levels, { id, value: child.value, label: child.label });
   }
 
@@ -54,6 +57,7 @@ export class Isolation {
     this.view.showLevel(levels[0].id, levels[depth].opened);
   }
 
+  /** Abre um nível novo; false se o Rust recusou. */
   private async enter(levels: IsolationLevel[], next: Omit<IsolationLevel, "opened">) {
     app.animating = true;
     app.error = null;
@@ -62,13 +66,15 @@ export class Isolation {
       const r = await api.openCell(path);
       if (!r.opened) {
         app.error = r.status;
-        return;
+        return false;
       }
       app.isolation = [...levels, { ...next, opened: r.opened }];
       this.view.showLevel(path[0], r.opened);
       await this.view.replay();
+      return true;
     } catch (e) {
       app.error = { level: "error", message: `falha ao falar com o motor: ${e}` };
+      return false;
     } finally {
       app.animating = false;
     }

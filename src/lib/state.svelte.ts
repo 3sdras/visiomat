@@ -63,7 +63,7 @@ class AppState {
       case "assembled": {
         const label = this.cell(m.mother)?.label ?? "";
         return this.animating
-          ? { level: "info", message: `${label} …` }
+          ? { level: "info", message: `${label} … (Esc pula)` }
           : { level: "ok", message: `${label} — clique em =` };
       }
       case "idle":

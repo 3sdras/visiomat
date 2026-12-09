@@ -108,8 +108,9 @@ Status: Error tem prioridade; senão Warning se houver ≥ 2 itens de nível sup
 - Câmera: pan arrastando o fundo (V) ou Espaço+arrastar; scroll = zoom suave no cursor; limites 0,25–4.
 - Painel direito: uma linha por item de nível superior com o rótulo; clique centraliza a câmera nele.
 - Célula: glóbulos em grade de ceil(√n) colunas; célula cresce com a grade; n > 100 → grade 10×10 esmaecida + badge numérico. Mãe montada: borda tracejada; avaliada: sólida. Rótulo em pílula abaixo; ajustar `resolution` do texto ao zoom. Célula resto: pílula "resto".
-- Animação: GSAP timeline gerada do roteiro; fases de 0,3–0,6 s; easing orgânico (elástico/back) + leve tremor; com > 100 glóbulos, animar por blocos. Input bloqueado durante a animação.
-- Erro: tremida curta nas células envolvidas.
+- Animação: GSAP timeline gerada do roteiro; fases de 0,3–0,6 s; easing orgânico (elástico/back) + leve tremor; com > 100 glóbulos, animar por blocos (cada agrupamento anda junto, sem tremor) e compactar direto na grade 10×10 esmaecida. Sequências longas de `Clone`/`Deal` tocam em no máximo 6 lotes em cascata (reação de até ~8 s; o roteiro não muda). Input bloqueado durante a animação; Esc pula para o resultado.
+- Mãe montada que cobre outra célula é empurrada para o lugar livre mais próximo (`move_cell`); células que mudam de lugar deslizam.
+- Erro: tremida curta nas células envolvidas (também no duplo clique em célula sem história).
 
 ## 8. Preparado para o futuro (NÃO implementar)
 Lente/lupa `Refine(d)` para frações e decimais (por isso `Q` e glóbulo = 1/den); encadeamento com precedência como aninhamento; potência; MDC; variáveis; mãe montada como operando. Reais/medidas: fora do projeto.

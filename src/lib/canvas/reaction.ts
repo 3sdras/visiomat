@@ -13,6 +13,34 @@ const GAP = 16;
 const PAD = 18;
 const MAX_ROW = 560;
 const MIN_SIDE = 56;
+/** Acima disso a reação anda em lotes: sem tremor nem atraso aleatório por glóbulo. */
+const MANY = 100;
+/** Sequências longas de cópias ou rodadas viram no máximo tantas fases tocadas. */
+const MAX_CHUNKS = 6;
+
+/**
+ * Fase tocada: uma ou mais fases do roteiro em cascata. Sequências longas de `clone` ou de
+ * `deal` (uma fase por glóbulo do multiplicador ou por rodada) são agrupadas para que a
+ * animação caiba em poucos segundos; a ordem e o conteúdo do roteiro não mudam.
+ */
+function chunk(script: Script): Step[][][] {
+  const kindOf = (phase: Step[]) => {
+    const k = phase[0]?.type;
+    return (k === "clone" || k === "deal") && phase.every((s) => s.type === k) ? k : null;
+  };
+  const out: Step[][][] = [];
+  let i = 0;
+  while (i < script.length) {
+    const k = kindOf(script[i]);
+    let j = i + 1;
+    if (k) while (j < script.length && kindOf(script[j]) === k) j++;
+    const run = script.slice(i, j);
+    const size = Math.ceil(run.length / MAX_CHUNKS);
+    for (let a = 0; a < run.length; a += size) out.push(run.slice(a, a + size));
+    i = j;
+  }
+  return out;
+}
 
 type FrameKind = "cell" | "group" | "none";
 
@@ -103,16 +131,21 @@ export class Reaction {
   private tl = gsap.timeline({ paused: true });
   private t = 0;
   private d: number;
+  private phases: Step[][][];
+  /** Atraso de cada glóbulo na fase tocada atual (cascata dentro de um lote). */
+  private delay = new Map<number, number>();
+  private finish: (() => void) | null = null;
 
   constructor(
     private textures: GlobTextures,
     snap: MotherSnapshot,
     children: CellDto[],
-    private script: Script,
+    script: Script,
     private rest: RestTarget | null,
     resolution: number,
   ) {
-    this.d = script.length > 12 ? 0.3 : 0.5;
+    this.phases = chunk(script);
+    this.d = this.phases.length > 12 ? 0.35 : 0.5;
     this.box.w = snap.width;
     this.box.h = snap.height;
     this.label = pill(snap.label, resolution);
@@ -132,10 +165,12 @@ export class Reaction {
       this.container.addChild(p.c);
       this.fading.push(p.c);
       this.bins.push({ key: `c${child.id}`, frame: "cell", globs: dto.globs.map((g) => g.id) });
-      for (const g of dto.globs) {
+      dto.globs.forEach((g, i) => {
         this.sign.set(g.id, g.sign);
-        this.addSprite(g.id, snap.globs.get(g.id) ?? { x: child.x, y: child.y }, 1);
-      }
+        // Acima de 100 só os primeiros estão desenhados; os demais saem de baixo deles.
+        const shown = snap.globs.get(dto.globs[i % MANY].id);
+        this.addSprite(g.id, snap.globs.get(g.id) ?? shown ?? { x: child.x, y: child.y }, 1);
+      });
     }
     const op = new Text({
       text: snap.opSymbol,
@@ -150,11 +185,19 @@ export class Reaction {
   }
 
   play(): Promise<void> {
-    for (const phase of this.script) this.phase(phase);
+    for (const group of this.phases) this.phase(group);
     return new Promise((resolve) => {
-      this.tl.call(resolve, [], this.t + 0.05);
+      this.finish = resolve;
+      this.tl.call(() => this.skip(), [], this.t + 0.05);
       this.tl.play();
     });
+  }
+
+  /** Pula para o fim: quem chamou `play` segue direto para o estado final. */
+  skip() {
+    this.tl.kill();
+    this.finish?.();
+    this.finish = null;
   }
 
   destroy() {
@@ -162,73 +205,84 @@ export class Reaction {
     this.container.destroy({ children: true });
   }
 
-  private phase(steps: Step[]) {
+  private phase(group: Step[][]) {
     const d = this.d;
-    const t = this.t;
     let layoutAt = 0;
     let effectEnd = 0;
     let collapse = false;
     let spawned = false;
-    for (const step of steps) {
-      switch (step.type) {
-        case "wrap":
-          this.tl.to(this.container.scale, { x: 1.03, y: 1.03, duration: d * 0.25, yoyo: true, repeat: 1 }, t);
-          this.tl.to(this.fading, { alpha: 0, duration: d * 0.5 }, t);
-          effectEnd = Math.max(effectEnd, d * 0.5);
-          break;
-        case "flip":
-          for (const id of step.globs) this.flip(id, t);
-          effectEnd = Math.max(effectEnd, d * 0.5);
-          break;
-        case "merge": {
-          // Para dentro de um filho (soma) ou da própria mãe (produto).
-          const child = this.bins.some((b) => b.key === `c${step.into}`);
-          this.move(step.globs, child ? `c${step.into}` : `m${step.into}`, child ? "cell" : "none");
-          break;
+    // Cascata: cada fase do lote começa um pouco depois da anterior.
+    const gap = group.length > 1 ? Math.min(d * 0.5, (d * 1.2) / group.length) : 0;
+    this.delay.clear();
+    group.forEach((steps, i) => {
+      const off = i * gap;
+      const t = this.t + off;
+      for (const step of steps) {
+        switch (step.type) {
+          case "wrap":
+            this.tl.to(this.container.scale, { x: 1.03, y: 1.03, duration: d * 0.25, yoyo: true, repeat: 1 }, t);
+            this.tl.to(this.fading, { alpha: 0, duration: d * 0.5 }, t);
+            effectEnd = Math.max(effectEnd, d * 0.5);
+            break;
+          case "flip":
+            for (const id of step.globs) this.flip(id, t);
+            effectEnd = Math.max(effectEnd, d * 0.5);
+            break;
+          case "merge": {
+            // Para dentro de um filho (soma) ou da própria mãe (produto).
+            const child = this.bins.some((b) => b.key === `c${step.into}`);
+            this.move(step.globs, child ? `c${step.into}` : `m${step.into}`, child ? "cell" : "none");
+            break;
+          }
+          case "annihilate":
+            for (const [a, b] of step.pairs) this.annihilate(a, b, t);
+            layoutAt = Math.max(layoutAt, d * 0.7);
+            break;
+          case "clone":
+            this.clone(step.trigger, step.source, step.created, t);
+            layoutAt = Math.max(layoutAt, off + d * 0.25);
+            break;
+          case "consume":
+            this.vanish(step.globs, t);
+            layoutAt = Math.max(layoutAt, d * 0.35);
+            break;
+          case "makeGroups":
+            step.markers.forEach((m, i) => this.move([m], `g${i}`, "group"));
+            this.tl.to(this.spritesOf(step.markers), { alpha: 0.45, duration: d * 0.4 }, t);
+            break;
+          case "deal":
+            for (const [g, i] of step.moves) {
+              this.move([g], `g${i}`, "group");
+              this.delay.set(g, off);
+            }
+            break;
+          case "setAside":
+            this.move(step.globs, "aside", "none");
+            break;
+          case "collapse": {
+            const result = new Set(step.result);
+            const aside = this.bins.find((b) => b.key === "aside");
+            this.bins = [{ key: "result", frame: "none", globs: step.result }];
+            if (aside) this.bins.push(aside);
+            collapse = true;
+            // Rede de segurança: nada além do resultado e do resto sobrevive ao colapso.
+            const keep = new Set([...result, ...(aside?.globs ?? [])]);
+            const extra = [...this.sprites.keys()].filter((g) => !keep.has(g) && this.pos.has(g));
+            this.vanish(extra, t, false);
+            break;
+          }
+          case "spawn":
+            spawned = true;
+            break;
         }
-        case "annihilate":
-          for (const [a, b] of step.pairs) this.annihilate(a, b, t);
-          layoutAt = Math.max(layoutAt, d * 0.7);
-          break;
-        case "clone":
-          this.clone(step.trigger, step.source, step.created, t);
-          layoutAt = Math.max(layoutAt, d * 0.25);
-          break;
-        case "consume":
-          this.vanish(step.globs, t);
-          layoutAt = Math.max(layoutAt, d * 0.35);
-          break;
-        case "makeGroups":
-          step.markers.forEach((m, i) => this.move([m], `g${i}`, "group"));
-          this.tl.to(this.spritesOf(step.markers), { alpha: 0.45, duration: d * 0.4 }, t);
-          break;
-        case "deal":
-          for (const [g, i] of step.moves) this.move([g], `g${i}`, "group");
-          break;
-        case "setAside":
-          this.move(step.globs, "aside", "none");
-          break;
-        case "collapse": {
-          const result = new Set(step.result);
-          const aside = this.bins.find((b) => b.key === "aside");
-          this.bins = [{ key: "result", frame: "none", globs: step.result }];
-          if (aside) this.bins.push(aside);
-          collapse = true;
-          // Rede de segurança: nada além do resultado e do resto sobrevive ao colapso.
-          const keep = new Set([...result, ...(aside?.globs ?? [])]);
-          const extra = [...this.sprites.keys()].filter((g) => !keep.has(g) && this.pos.has(g));
-          this.vanish(extra, t, false);
-          break;
-        }
-        case "spawn":
-          spawned = true;
-          break;
       }
-    }
+    });
+    const t = this.t;
     const dur = d * 0.6;
+    const spread = Math.max(0, ...this.delay.values());
     if (spawned) this.spawn(t, dur);
     else this.relayout(t + layoutAt, dur, collapse);
-    this.t += Math.max(d, effectEnd, layoutAt + dur);
+    this.t += Math.max(d, effectEnd, layoutAt + dur + spread);
   }
 
   private addSprite(id: number, at: Slot, alpha: number) {
@@ -357,12 +411,15 @@ export class Reaction {
     };
   }
 
-  /** Compacta: o resultado vira a grade final da célula avaliada; o resto espera ao lado. */
+  /**
+   * Compacta: o resultado vira a grade final da célula avaliada (acima de 100, a grade 10×10
+   * esmaecida, com os demais glóbulos empilhados sob ela); o resto espera ao lado.
+   */
   private collapsed(): Layout {
     const result = this.bins.find((b) => b.key === "result")?.globs ?? [];
-    const c = cellLayout(result.length, result.length <= 100);
+    const c = cellLayout(result.length);
     const slots = new Map<number, Slot>();
-    result.forEach((g, i) => slots.set(g, c.slots[i] ?? { x: 0, y: 0 }));
+    result.forEach((g, i) => slots.set(g, c.slots[i % c.slots.length]));
     const aside = this.bins.find((b) => b.key === "aside");
     if (aside) {
       const a = cellLayout(aside.globs.length, false);
@@ -381,6 +438,10 @@ export class Reaction {
         this.box.dashed = false;
         this.drawBody();
       }, [], at + dur);
+      const result = this.bins.find((b) => b.key === "result")?.globs ?? [];
+      if (cellLayout(result.length).faded) {
+        this.tl.to(this.spritesOf(result), { alpha: 0.3, duration: dur }, at);
+      }
     }
 
     const framed = this.bins.filter((b) => b.frame !== "none" && lay.rects.has(b.key));
@@ -401,12 +462,14 @@ export class Reaction {
       this.tl.to(f.r, { ...rect, a: 1, duration: dur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
     }
 
+    // Muitos glóbulos: cada agrupamento anda junto, como um bloco.
+    const many = lay.slots.size > MANY;
     for (const [g, slot] of lay.slots) {
       const s = this.sprites.get(g);
       const old = this.pos.get(g);
       if (!s || (old && old.x === slot.x && old.y === slot.y)) continue;
-      const target = collapse ? slot : { x: slot.x + jitter(), y: slot.y + jitter() };
-      const delay = Math.random() * this.d * 0.12;
+      const target = collapse || many ? slot : { x: slot.x + jitter(), y: slot.y + jitter() };
+      const delay = this.delay.get(g) ?? (many ? 0 : Math.random() * this.d * 0.12);
       this.tl.to(s, { x: target.x, y: target.y, duration: dur, ease }, at + delay);
       this.pos.set(g, target);
     }

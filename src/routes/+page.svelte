@@ -39,7 +39,10 @@
     } else if (/^[0-9]$/.test(k)) assembly.newCell(Number(k));
     else if (k in OP_KEYS) assembly.op(OP_KEYS[k]);
     else if (k === "Enter" || k === "=") assembly.equals();
-    else if (k === "Escape") assembly.cancel();
+    else if (k === "Escape") {
+      if (app.animating) view.skipReaction();
+      else assembly.cancel();
+    }
     else if (k === "Delete" || k === "Backspace") assembly.remove();
     else return;
     e.preventDefault();
