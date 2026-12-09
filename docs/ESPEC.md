@@ -38,7 +38,9 @@ Divisão com r > 0: a célula-mãe vira o QUOCIENTE (value = q) e o resto surge 
 
 ### Formatação de expressão
 - Lit negativo: `−3`. Neg(Bin): `−(3 + 5)`.
-- Bin: `esq op dir` com `+ − × ÷`; parênteses no operando esquerdo se precedência < pai, no direito se ≤ pai; Lit negativo como operando direito sempre entre parênteses: `5 + (−3)`.
+- Bin: `esq op dir` com `+ − × ÷`; parênteses no operando esquerdo se precedência < pai, no direito se ≤ pai; Lit negativo como operando (esquerdo ou direito) sempre entre parênteses: `5 + (−3)`, `(−2) × (−3)`.
+- Oposto sempre `−(…)`: `−(3)`, `−(−3)`, `−(3 + 5)`; como operando ganha parênteses externos: `5 + (−(3))`.
+- Quociente e resto de divisão com r > 0 entram nas contas seguintes como literais (`3 + 1 = 4`); a divisão continua visível ao abrir a célula. A célula resto guarda a mesma história da divisão. Divisão exata (`6 ÷ 2`) continua como expressão.
 - Rótulo da célula avaliada: `<expr> = <valor>`, só na raiz. Nunca encadear igualdades.
 - Divisão com resto: quociente `7 ÷ 2 → 3`; célula resto `resto de 7 ÷ 2 = 1`; painel direito mostra também `7 = 2 × 3 + 1`.
 - Testes obrigatórios: `1 + 7 = 8`; `(1 + 7) × 2 = 16`; `1 + 7 + 2 = 10`; `9 − (2 + 3) = 4`; `5 + (−3) = 2`; `−(3 + 5) = −8`.
@@ -67,12 +69,13 @@ Posições NÃO entram no roteiro; o front calcula o layout.
 - **+**: Wrap → Merge(B em A) → Annihilate(pares opostos, se houver) → Collapse.
 - **−**: Wrap → Flip(glóbulos de B) → mesma sequência da soma.
 - **oposto**: Wrap(A) → Flip(todos) → Collapse.
-- **×**: Wrap → para cada glóbulo de B, uma fase Clone(cópia de A) → Consume(glóbulos de B) → se b < 0, Flip(todas as cópias) → Merge → Collapse. a×0: Consume(A) → Collapse vazio.
+- **×**: Wrap → para cada glóbulo de B, uma fase Clone(cópia de A) → Consume(glóbulos de A e de B) → se b < 0, Flip(todas as cópias) → Merge(cópias na mãe) → Collapse. a×0 ou 0×b: Consume(A e B) → Collapse vazio.
 - **÷**: Wrap → MakeGroups(b) → uma fase Deal por rodada enquanto restarem ≥ b → SetAside(r) → Collapse(mãe = um grupo) com Consume(demais grupos e marcadores) → Spawn(resto) se r > 0.
 
 ### 4.3 Invariantes (cargo test)
 - Implementar `simulate(initial_globs, &Script) -> multiset final` em Rust puro.
 - Para cada operação, testar: o resultado simulado tem exatamente |valor| glóbulos do sinal correto; nenhum GlobId é usado após Consume/Annihilate; todo GlobId referenciado existe.
+- Contrato com a animação: um glóbulo aparece em no máximo um passo por fase; ao fim, todo glóbulo vivo está no resultado (Collapse) ou na célula resto (Spawn); o resultado simulado é idêntico (ids e sinais) aos `globs` da célula avaliada.
 - Teste por amostragem: todos os pares a, b em −9..=9 (÷ só onde válido).
 
 ## 5. Interação (mesma ordem da conta)

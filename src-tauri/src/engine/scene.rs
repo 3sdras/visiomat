@@ -1,0 +1,484 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::cell::{Cell, CellId, CellState, Glob, History, REMAINDER_TAG, Sign};
+use super::expr::{Expr, Op};
+use super::ops;
+use super::q::Q;
+use super::script::Script;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Ok,
+    Warning,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub level: Level,
+    pub message: String,
+}
+
+const ERR_NO_CELL: &str = "célula inexistente";
+const ERR_NOT_OPERAND: &str = "só células soltas ou compactas podem ser operandos";
+const ERR_SAME_CELL: &str = "escolha duas células diferentes";
+const ERR_NOT_ASSEMBLED: &str = "essa célula não está montada";
+const ERR_NOT_TOP: &str = "só itens de nível superior podem ser movidos ou apagados";
+
+/// Estado canônico da cena. Violação de regra volta como `Err(mensagem)` com a cena
+/// inalterada; a camada Tauri (M2) converte isso em `Status` de erro.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scene {
+    cells: BTreeMap<CellId, Cell>,
+    next_cell: u64,
+    next_glob: u64,
+}
+
+impl Scene {
+    pub fn cell(&self, id: CellId) -> Option<&Cell> {
+        self.cells.get(&id)
+    }
+
+    /// Itens de nível superior: células que não estão dentro de uma mãe montada.
+    pub fn top_level(&self) -> Vec<CellId> {
+        let inner: BTreeSet<CellId> = self
+            .cells
+            .values()
+            .filter_map(|c| match &c.state {
+                CellState::Assembled { children, .. } => Some(children.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        self.cells
+            .keys()
+            .copied()
+            .filter(|id| !inner.contains(id))
+            .collect()
+    }
+
+    /// Status sem erro (ESPEC §6).
+    pub fn status(&self) -> Status {
+        let n = self.top_level().len();
+        if n >= 2 {
+            Status {
+                level: Level::Warning,
+                message: format!("{n} valores soltos: não formam uma única expressão"),
+            }
+        } else {
+            Status {
+                level: Level::Ok,
+                message: String::new(),
+            }
+        }
+    }
+
+    pub fn create_cell(&mut self, value: i64, x: f64, y: f64) -> Result<CellId, String> {
+        let value = ops::check_limit(Q::int(value))?;
+        let sign = if value.is_negative() {
+            Sign::Neg
+        } else {
+            Sign::Pos
+        };
+        let globs = (0..value.num.unsigned_abs())
+            .map(|_| Glob {
+                id: ops::new_glob_id(&mut self.next_glob),
+                sign,
+            })
+            .collect();
+        let id = self.new_cell_id();
+        let state = CellState::Loose;
+        let cell = Cell {
+            id,
+            value,
+            expr: Expr::Lit(value),
+            globs,
+            x,
+            y,
+            state,
+            tag: None,
+        };
+        self.cells.insert(id, cell);
+        Ok(id)
+    }
+
+    pub fn move_cell(&mut self, id: CellId, x: f64, y: f64) -> Result<(), String> {
+        self.require_top_level(id)?;
+        if let Some(cell) = self.cells.get_mut(&id) {
+            (cell.x, cell.y) = (x, y);
+        }
+        Ok(())
+    }
+
+    /// Apaga itens de nível superior; uma mãe montada leva os filhos junto.
+    pub fn delete_cells(&mut self, ids: &[CellId]) -> Result<(), String> {
+        for &id in ids {
+            self.require_top_level(id)?;
+        }
+        for id in ids {
+            if let Some(cell) = self.cells.remove(id)
+                && let CellState::Assembled { children, .. } = cell.state
+            {
+                for child in children {
+                    self.cells.remove(&child);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn assemble(&mut self, a: CellId, op: Op, b: CellId) -> Result<CellId, String> {
+        if a == b {
+            return Err(ERR_SAME_CELL.into());
+        }
+        let (ca, cb) = (self.operand(a)?, self.operand(b)?);
+        ops::compute(op, ca.value, cb.value)?;
+        let expr = Expr::Bin(op, Box::new(ca.expr.clone()), Box::new(cb.expr.clone()));
+        let (x, y) = (ca.x, ca.y);
+        Ok(self.insert_mother(Some(op), vec![a, b], expr, x, y))
+    }
+
+    pub fn assemble_neg(&mut self, a: CellId) -> Result<CellId, String> {
+        let ca = self.operand(a)?;
+        let expr = Expr::Neg(Box::new(ca.expr.clone()));
+        let (x, y) = (ca.x, ca.y);
+        Ok(self.insert_mother(None, vec![a], expr, x, y))
+    }
+
+    /// Desfaz a mãe; os filhos voltam a ser itens de nível superior.
+    pub fn cancel_assembly(&mut self, mother: CellId) -> Result<(), String> {
+        self.assembled(mother)?;
+        self.cells.remove(&mother);
+        Ok(())
+    }
+
+    /// Avalia a mãe montada: ela vira compacta com o resultado e a história; os filhos saem
+    /// da cena e ficam na história. Divisão com resto cria a célula resto.
+    pub fn evaluate(&mut self, mother: CellId) -> Result<Script, String> {
+        let (op, child_ids) = self.assembled(mother)?;
+        let children: Vec<Cell> = child_ids.iter().map(|id| self.cells[id].clone()).collect();
+        let (value, remainder, built) = match (op, &children[..]) {
+            (None, [a]) => (-a.value, None, ops::script_neg(mother, a)),
+            (Some(op), [a, b]) => {
+                let out = ops::compute(op, a.value, b.value)?;
+                let rest = out.remainder.map(|_| self.new_cell_id());
+                let built = match op {
+                    Op::Add => ops::script_add(mother, a, b, false),
+                    Op::Sub => ops::script_add(mother, a, b, true),
+                    Op::Mul => ops::script_mul(mother, a, b, &mut self.next_glob),
+                    Op::Div => ops::script_div(mother, a, b, rest),
+                };
+                (out.value, out.remainder.zip(rest), built)
+            }
+            _ => unreachable!("mãe montada com número de filhos incompatível com a operação"),
+        };
+
+        let mut m = self.cells[&mother].clone();
+        m.value = value;
+        m.globs = built.result;
+        if remainder.is_some() {
+            m.expr = Expr::Lit(value);
+        }
+        let history = History {
+            op,
+            children,
+            script: built.script.clone(),
+        };
+        if let Some((r, id)) = remainder {
+            let state = CellState::Evaluated {
+                history: history.clone(),
+            };
+            let tag = Some(REMAINDER_TAG.to_string());
+            let globs = built.remainder;
+            let rest = Cell {
+                id,
+                value: r,
+                expr: Expr::Lit(r),
+                globs,
+                x: m.x,
+                y: m.y,
+                state,
+                tag,
+            };
+            self.cells.insert(id, rest);
+        }
+        m.state = CellState::Evaluated { history };
+        for id in &child_ids {
+            self.cells.remove(id);
+        }
+        self.cells.insert(mother, m);
+        Ok(built.script)
+    }
+
+    fn new_cell_id(&mut self) -> CellId {
+        self.next_cell += 1;
+        CellId(self.next_cell)
+    }
+
+    fn require_top_level(&self, id: CellId) -> Result<(), String> {
+        if !self.cells.contains_key(&id) {
+            return Err(ERR_NO_CELL.into());
+        }
+        if self.top_level().contains(&id) {
+            Ok(())
+        } else {
+            Err(ERR_NOT_TOP.into())
+        }
+    }
+
+    /// Só células de nível superior soltas ou compactas são operandos (ESPEC §5).
+    fn operand(&self, id: CellId) -> Result<&Cell, String> {
+        let cell = self.cells.get(&id).ok_or(ERR_NO_CELL)?;
+        let free =
+            self.top_level().contains(&id) && !matches!(cell.state, CellState::Assembled { .. });
+        if free {
+            Ok(cell)
+        } else {
+            Err(ERR_NOT_OPERAND.into())
+        }
+    }
+
+    fn assembled(&self, id: CellId) -> Result<(Option<Op>, Vec<CellId>), String> {
+        match self.cells.get(&id).map(|c| &c.state) {
+            None => Err(ERR_NO_CELL.into()),
+            Some(CellState::Assembled { op, children }) => Ok((*op, children.clone())),
+            Some(_) => Err(ERR_NOT_ASSEMBLED.into()),
+        }
+    }
+
+    fn insert_mother(
+        &mut self,
+        op: Option<Op>,
+        children: Vec<CellId>,
+        expr: Expr,
+        x: f64,
+        y: f64,
+    ) -> CellId {
+        let id = self.new_cell_id();
+        let state = CellState::Assembled { op, children };
+        let cell = Cell {
+            id,
+            value: Q::ZERO,
+            expr,
+            globs: vec![],
+            x,
+            y,
+            state,
+            tag: None,
+        };
+        self.cells.insert(id, cell);
+        id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lit(s: &mut Scene, v: i64) -> CellId {
+        s.create_cell(v, 0.0, 0.0).unwrap()
+    }
+
+    fn run(s: &mut Scene, a: CellId, op: Op, b: CellId) -> CellId {
+        let m = s.assemble(a, op, b).unwrap();
+        s.evaluate(m).unwrap();
+        m
+    }
+
+    fn neg(s: &mut Scene, a: CellId) -> CellId {
+        let m = s.assemble_neg(a).unwrap();
+        s.evaluate(m).unwrap();
+        m
+    }
+
+    fn label(s: &Scene, id: CellId) -> String {
+        s.cell(id).unwrap().label()
+    }
+
+    /// Avalia `a op b` com literais numa cena nova e devolve o rótulo.
+    fn bin(a: i64, op: Op, b: i64) -> String {
+        let mut s = Scene::default();
+        let (ca, cb) = (lit(&mut s, a), lit(&mut s, b));
+        let m = run(&mut s, ca, op, cb);
+        label(&s, m)
+    }
+
+    #[test]
+    fn required_labels() {
+        assert_eq!(bin(1, Op::Add, 7), "1 + 7 = 8");
+        assert_eq!(bin(5, Op::Add, -3), "5 + (−3) = 2");
+        assert_eq!(bin(-2, Op::Mul, -3), "(−2) × (−3) = 6");
+        assert_eq!(bin(3, Op::Sub, 5), "3 − 5 = −2");
+
+        let mut s = Scene::default();
+        let (one, seven, two) = (lit(&mut s, 1), lit(&mut s, 7), lit(&mut s, 2));
+        let eight = run(&mut s, one, Op::Add, seven);
+        let sixteen = run(&mut s, eight, Op::Mul, two);
+        assert_eq!(label(&s, sixteen), "(1 + 7) × 2 = 16");
+
+        let mut s = Scene::default();
+        let (one, seven, two) = (lit(&mut s, 1), lit(&mut s, 7), lit(&mut s, 2));
+        let eight = run(&mut s, one, Op::Add, seven);
+        let ten = run(&mut s, eight, Op::Add, two);
+        assert_eq!(label(&s, ten), "1 + 7 + 2 = 10");
+
+        let mut s = Scene::default();
+        let (nine, two, three) = (lit(&mut s, 9), lit(&mut s, 2), lit(&mut s, 3));
+        let five = run(&mut s, two, Op::Add, three);
+        let four = run(&mut s, nine, Op::Sub, five);
+        assert_eq!(label(&s, four), "9 − (2 + 3) = 4");
+
+        let mut s = Scene::default();
+        let (three, five) = (lit(&mut s, 3), lit(&mut s, 5));
+        let eight = run(&mut s, three, Op::Add, five);
+        let minus = neg(&mut s, eight);
+        assert_eq!(label(&s, minus), "−(3 + 5) = −8");
+    }
+
+    #[test]
+    fn opposite_labels() {
+        let mut s = Scene::default();
+        let three = lit(&mut s, 3);
+        let m = neg(&mut s, three);
+        assert_eq!(label(&s, m), "−(3) = −3");
+
+        let mut s = Scene::default();
+        let minus_three = lit(&mut s, -3);
+        let m = neg(&mut s, minus_three);
+        assert_eq!(label(&s, m), "−(−3) = 3");
+
+        let mut s = Scene::default();
+        let (five, three) = (lit(&mut s, 5), lit(&mut s, 3));
+        let opp = neg(&mut s, three);
+        let m = run(&mut s, five, Op::Add, opp);
+        assert_eq!(label(&s, m), "5 + (−(3)) = 2");
+    }
+
+    #[test]
+    fn subtraction_leaves_red_globs() {
+        let mut s = Scene::default();
+        let (three, five) = (lit(&mut s, 3), lit(&mut s, 5));
+        let m = run(&mut s, three, Op::Sub, five);
+        let globs = &s.cell(m).unwrap().globs;
+        assert_eq!(globs.len(), 2);
+        assert!(globs.iter().all(|g| g.sign == Sign::Neg));
+    }
+
+    #[test]
+    fn division_with_remainder() {
+        let mut s = Scene::default();
+        let (seven, two) = (lit(&mut s, 7), lit(&mut s, 2));
+        let q = run(&mut s, seven, Op::Div, two);
+        assert_eq!(label(&s, q), "7 ÷ 2 → 3");
+        let rest = s
+            .top_level()
+            .into_iter()
+            .find(|&id| s.cell(id).unwrap().tag.as_deref() == Some(REMAINDER_TAG))
+            .unwrap();
+        assert_eq!(label(&s, rest), "resto de 7 ÷ 2 = 1");
+        let identity = Some("7 = 2 × 3 + 1".to_string());
+        assert_eq!(s.cell(q).unwrap().division_identity(), identity);
+        assert_eq!(s.cell(rest).unwrap().division_identity(), identity);
+        assert_eq!(s.status().level, Level::Warning);
+        assert_eq!(
+            s.status().message,
+            "2 valores soltos: não formam uma única expressão"
+        );
+
+        let sum = run(&mut s, q, Op::Add, rest);
+        assert_eq!(label(&s, sum), "3 + 1 = 4");
+        assert_eq!(s.status().level, Level::Ok);
+    }
+
+    #[test]
+    fn exact_division_keeps_expression() {
+        let mut s = Scene::default();
+        let (six, two, one) = (lit(&mut s, 6), lit(&mut s, 2), lit(&mut s, 1));
+        let three = run(&mut s, six, Op::Div, two);
+        assert_eq!(s.cell(three).unwrap().division_identity(), None);
+        let four = run(&mut s, three, Op::Add, one);
+        assert_eq!(label(&s, four), "6 ÷ 2 + 1 = 4");
+        assert_eq!(s.top_level().len(), 1);
+    }
+
+    #[test]
+    fn rule_errors_leave_scene_unchanged() {
+        let cases = [
+            (6, Op::Div, 0, ops::ERR_DIV_ZERO),
+            (-6, Op::Div, 2, ops::ERR_DIV_NATURAL),
+            (6, Op::Div, -2, ops::ERR_DIV_NATURAL),
+            (999, Op::Add, 1, ops::ERR_TOO_BIG),
+            (-999, Op::Sub, 1, ops::ERR_TOO_BIG),
+        ];
+        for (a, op, b, msg) in cases {
+            let mut s = Scene::default();
+            let (ca, cb) = (lit(&mut s, a), lit(&mut s, b));
+            let before = s.clone();
+            assert_eq!(s.assemble(ca, op, cb), Err(msg.to_string()));
+            assert_eq!(s, before);
+        }
+        let mut s = Scene::default();
+        assert_eq!(
+            s.create_cell(1000, 0.0, 0.0),
+            Err(ops::ERR_TOO_BIG.to_string())
+        );
+        assert_eq!(s, Scene::default());
+    }
+
+    #[test]
+    fn operand_rules() {
+        let mut s = Scene::default();
+        let (a, b, c) = (lit(&mut s, 1), lit(&mut s, 2), lit(&mut s, 3));
+        assert_eq!(s.assemble(a, Op::Add, a), Err(ERR_SAME_CELL.to_string()));
+        let m = s.assemble(a, Op::Add, b).unwrap();
+        assert_eq!(s.assemble(a, Op::Add, c), Err(ERR_NOT_OPERAND.to_string()));
+        assert_eq!(s.assemble(m, Op::Add, c), Err(ERR_NOT_OPERAND.to_string()));
+        assert_eq!(s.evaluate(c), Err(ERR_NOT_ASSEMBLED.to_string()));
+        assert_eq!(s.move_cell(a, 1.0, 1.0), Err(ERR_NOT_TOP.to_string()));
+        assert_eq!(label(&s, m), "1 + 2");
+    }
+
+    #[test]
+    fn cancel_restores_children() {
+        let mut s = Scene::default();
+        let (a, b) = (lit(&mut s, 3), lit(&mut s, 5));
+        let cells = s.cells.clone();
+        let m = s.assemble(a, Op::Add, b).unwrap();
+        assert_eq!(s.top_level(), vec![m]);
+        assert_eq!(s.status().level, Level::Ok);
+        s.cancel_assembly(m).unwrap();
+        assert_eq!(s.cells, cells);
+    }
+
+    #[test]
+    fn delete_assembled_mother_takes_children() {
+        let mut s = Scene::default();
+        let (a, b, c) = (lit(&mut s, 3), lit(&mut s, 5), lit(&mut s, 7));
+        let m = s.assemble(a, Op::Add, b).unwrap();
+        assert_eq!(s.delete_cells(&[a]), Err(ERR_NOT_TOP.to_string()));
+        s.delete_cells(&[m]).unwrap();
+        assert_eq!(s.top_level(), vec![c]);
+        assert_eq!(s.cells.len(), 1);
+    }
+
+    #[test]
+    fn history_supports_recursive_opening() {
+        let mut s = Scene::default();
+        let (one, seven, two) = (lit(&mut s, 1), lit(&mut s, 7), lit(&mut s, 2));
+        let eight = run(&mut s, one, Op::Add, seven);
+        let sixteen = run(&mut s, eight, Op::Mul, two);
+        assert_eq!(s.top_level(), vec![sixteen]);
+
+        let CellState::Evaluated { history } = &s.cell(sixteen).unwrap().state else {
+            panic!("16 deveria estar avaliada");
+        };
+        let values: Vec<Q> = history.children.iter().map(|c| c.value).collect();
+        assert_eq!(values, vec![Q::int(8), Q::int(2)]);
+
+        let CellState::Evaluated { history } = &history.children[0].state else {
+            panic!("8 deveria estar avaliada");
+        };
+        let values: Vec<Q> = history.children.iter().map(|c| c.value).collect();
+        assert_eq!(values, vec![Q::int(1), Q::int(7)]);
+    }
+}
