@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use tauri::State;
 
-use crate::dto::{EvalDto, LevelDto, OpDto, SceneDto, StatusDto};
+use crate::dto::{EvalDto, LevelDto, OpDto, OpenDto, SceneDto, StatusDto};
 use crate::engine::cell::CellId;
 use crate::engine::scene::Scene;
 
@@ -83,6 +83,22 @@ pub fn evaluate_dto(scene: &mut Scene, mother: CellId) -> EvalDto {
             scene: respond(scene, Err::<(), String>(e)),
             script: None,
         },
+    }
+}
+
+#[tauri::command]
+pub fn open_cell(state: State<'_, SceneState>, path: Vec<u64>) -> OpenDto {
+    let scene = state.lock().unwrap_or_else(|e| e.into_inner());
+    open_dto(&scene, &path)
+}
+
+pub fn open_dto(scene: &Scene, path: &[u64]) -> OpenDto {
+    let path: Vec<CellId> = path.iter().copied().map(CellId).collect();
+    let result = scene.open(&path);
+    let opened = result.as_ref().ok().map(Into::into);
+    OpenDto {
+        status: respond(scene, result).status,
+        opened,
     }
 }
 
@@ -287,5 +303,91 @@ mod tests {
         let dto = evaluate_dto(&mut s, m);
         assert_eq!(dto.scene.status.level, LevelDto::Error);
         assert_eq!(dto.script, None);
+    }
+
+    /// (1 + 7) × 2 avaliado em dois passos; devolve (cena, 16, 8, roteiro do ×).
+    fn sixteen() -> (Scene, CellId, CellId, crate::engine::script::Script) {
+        let mut s = Scene::default();
+        let (one, seven) = (
+            s.create_cell(1, 0.0, 0.0).unwrap(),
+            s.create_cell(7, 0.0, 0.0).unwrap(),
+        );
+        let eight = s.assemble(one, OpDto::Add.into(), seven).unwrap();
+        s.evaluate(eight).unwrap();
+        let two = s.create_cell(2, 0.0, 0.0).unwrap();
+        let m = s.assemble(eight, OpDto::Mul.into(), two).unwrap();
+        let script = s.evaluate(m).unwrap();
+        (s, m, eight, script)
+    }
+
+    fn labels(cells: &[crate::dto::CellDto]) -> Vec<&str> {
+        cells.iter().map(|c| c.label.as_str()).collect()
+    }
+
+    #[test]
+    fn open_shows_children_and_the_same_script() {
+        let (s, m, eight, script) = sixteen();
+        let before = s.clone();
+        let dto = open_dto(&s, &[m.0]);
+        assert_ne!(dto.status.level, LevelDto::Error);
+        let o = dto.opened.unwrap();
+        assert_eq!(o.mother.id, m.0);
+        assert_eq!(o.mother.kind, CellKind::Assembled);
+        assert_eq!(o.mother.label, "(1 + 7) × 2");
+        assert_eq!(o.mother.op_symbol.as_deref(), Some("×"));
+        assert_eq!(o.mother.children, vec![eight.0, o.children[1].id]);
+        assert_eq!(labels(&o.children), ["1 + 7 = 8", "2"]);
+        assert_eq!(o.children[0].kind, CellKind::Evaluated);
+        assert_eq!(o.script, script);
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn open_is_recursive() {
+        let (s, m, eight, _) = sixteen();
+        let o = open_dto(&s, &[m.0, eight.0]).opened.unwrap();
+        assert_eq!(o.mother.label, "1 + 7");
+        assert_eq!(labels(&o.children), ["1", "7"]);
+        assert!(o.children.iter().all(|c| c.kind == CellKind::Loose));
+    }
+
+    #[test]
+    fn open_errors() {
+        let (mut s, m, eight, _) = sixteen();
+        let loose = s.create_cell(3, 0.0, 0.0).unwrap();
+        let before = s.clone();
+        let cases: [(&[u64], &str); 5] = [
+            (&[loose.0], "essa célula não tem história"),
+            (&[m.0, eight.0, 1], "essa célula não tem história"),
+            (&[eight.0], "célula inexistente"),
+            (&[m.0, 999], "caminho inválido"),
+            (&[], "caminho inválido"),
+        ];
+        for (path, msg) in cases {
+            let dto = open_dto(&s, path);
+            assert_eq!(dto.status.level, LevelDto::Error, "{path:?}");
+            assert_eq!(dto.status.message, msg, "{path:?}");
+            assert_eq!(dto.opened, None);
+        }
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn remainder_opens_the_division() {
+        let mut s = Scene::default();
+        let (a, b) = (
+            s.create_cell(7, 0.0, 0.0).unwrap(),
+            s.create_cell(2, 0.0, 0.0).unwrap(),
+        );
+        let m = s.assemble(a, OpDto::Div.into(), b).unwrap();
+        let script = s.evaluate(m).unwrap();
+        let rest = s.cells().find(|c| c.tag.is_some()).unwrap().id;
+        for id in [m, rest] {
+            let o = open_dto(&s, &[id.0]).opened.unwrap();
+            assert_eq!(o.mother.id, m.0);
+            assert_eq!(o.mother.label, "7 ÷ 2");
+            assert_eq!(labels(&o.children), ["7", "2"]);
+            assert_eq!(o.script, script);
+        }
     }
 }

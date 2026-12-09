@@ -4,7 +4,7 @@
 - [x] **M2 — Cena estática:** comandos Tauri de células, layout Svelte (toolbar, painel, status), PixiJS com células e glóbulos, criar/mover/apagar, câmera pan/zoom.
 - [x] **M3 — Montagem:** máquina de estados da ESPEC §5, assemble/cancel/evaluate SEM animação (troca direta de estado), teclado.
 - [x] **M4 — Animação:** intérprete roteiro → timeline GSAP para as cinco operações, tremida de erro.
-- [ ] **M5 — Abrir célula:** modo isolamento, replay, trilha, abertura recursiva.
+- [x] **M5 — Abrir célula:** modo isolamento, replay, trilha, abertura recursiva.
 - [ ] **M6 — Acabamento:** critérios de aceite abaixo, desempenho com 999 glóbulos, polimento visual.
 
 ## Critérios de aceite (M6)

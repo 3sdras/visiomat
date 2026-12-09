@@ -4,7 +4,7 @@ use super::cell::{Cell, CellId, CellState, Glob, History, REMAINDER_TAG, Sign};
 use super::expr::{Expr, Op};
 use super::ops;
 use super::q::Q;
-use super::script::Script;
+use super::script::{Script, Step};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -24,6 +24,16 @@ const ERR_NOT_OPERAND: &str = "só células soltas ou compactas podem ser operan
 const ERR_SAME_CELL: &str = "escolha duas células diferentes";
 const ERR_NOT_ASSEMBLED: &str = "essa célula não está montada";
 const ERR_NOT_TOP: &str = "só itens de nível superior podem ser movidos ou apagados";
+const ERR_NO_HISTORY: &str = "essa célula não tem história";
+const ERR_BAD_PATH: &str = "caminho inválido";
+
+/// Célula aberta (ESPEC §5): a mãe como estava montada, os filhos e o roteiro da reação.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opened {
+    pub mother: Cell,
+    pub children: Vec<Cell>,
+    pub script: Script,
+}
 
 /// Estado canônico da cena. Violação de regra volta como `Err(mensagem)` com a cena
 /// inalterada; a camada Tauri (M2) converte isso em `Status` de erro.
@@ -155,6 +165,55 @@ impl Scene {
         self.assembled(mother)?;
         self.cells.remove(&mother);
         Ok(())
+    }
+
+    /// Abre uma célula compacta sem alterar a cena. `path` começa num item de nível superior
+    /// e desce pelos filhos guardados na história (abertura recursiva).
+    pub fn open(&self, path: &[CellId]) -> Result<Opened, String> {
+        let (&first, rest) = path.split_first().ok_or(ERR_BAD_PATH)?;
+        self.require_top_level(first)?;
+        let mut cell = &self.cells[&first];
+        for id in rest {
+            let CellState::Evaluated { history } = &cell.state else {
+                return Err(ERR_BAD_PATH.into());
+            };
+            cell = history
+                .children
+                .iter()
+                .find(|c| c.id == *id)
+                .ok_or(ERR_BAD_PATH)?;
+        }
+        let CellState::Evaluated { history } = &cell.state else {
+            return Err(ERR_NO_HISTORY.into());
+        };
+        let expr = match (history.op, &history.children[..]) {
+            (None, [a]) => Expr::Neg(Box::new(a.expr.clone())),
+            (Some(op), [a, b]) => Expr::Bin(op, Box::new(a.expr.clone()), Box::new(b.expr.clone())),
+            _ => unreachable!("história com número de filhos incompatível com a operação"),
+        };
+        // A célula resto guarda a história da divisão, cuja mãe é o quociente.
+        let id = match history.script.first().and_then(|p| p.first()) {
+            Some(Step::Wrap { mother, .. }) => *mother,
+            _ => cell.id,
+        };
+        let mother = Cell {
+            id,
+            value: cell.value,
+            expr,
+            globs: vec![],
+            x: cell.x,
+            y: cell.y,
+            state: CellState::Assembled {
+                op: history.op,
+                children: history.children.iter().map(|c| c.id).collect(),
+            },
+            tag: None,
+        };
+        Ok(Opened {
+            mother,
+            children: history.children.clone(),
+            script: history.script.clone(),
+        })
     }
 
     /// Avalia a mãe montada: ela vira compacta com o resultado e a história; os filhos saem

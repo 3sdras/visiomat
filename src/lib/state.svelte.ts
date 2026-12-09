@@ -1,4 +1,4 @@
-import type { CellDto, Level, OpName, SceneDto, StatusDto } from "./types";
+import type { CellDto, Level, OpenedDto, OpName, SceneDto, StatusDto } from "./types";
 
 export type Tool = "select" | "zoom";
 
@@ -11,6 +11,14 @@ export type Mode =
   | { kind: "assembled"; mother: number };
 
 export const OP_SYMBOL: Record<OpName, string> = { add: "+", sub: "−", mul: "×", div: "÷" };
+
+/** Um nível do modo isolamento (ESPEC §5): a célula aberta e o que o Rust mandou dela. */
+export interface IsolationLevel {
+  id: number;
+  value: string;
+  label: string;
+  opened: OpenedDto;
+}
 
 /** `info` só existe na UI: prompts neutros da montagem. */
 export interface UiStatus {
@@ -27,6 +35,10 @@ class AppState {
   tool = $state<Tool>("select");
   /** Reação em curso: a entrada do usuário fica bloqueada. */
   animating = $state(false);
+  /** Trilha do modo isolamento (`cena › 16 › 8`); null fora dele. */
+  isolation = $state.raw<IsolationLevel[] | null>(null);
+  /** Montar, criar e apagar ficam bloqueados durante a reação e no isolamento. */
+  locked = $derived(this.animating || this.isolation !== null);
   topLevel = $derived(this.scene.cells.filter((c) => c.topLevel));
   /** Célula escolhida como A, se houver. */
   picked = $derived(
@@ -34,6 +46,11 @@ class AppState {
   );
   status = $derived.by((): UiStatus => {
     if (this.error) return this.error;
+    const iso = this.isolation?.at(-1);
+    if (iso) {
+      const hint = this.animating ? "…" : "— duplo clique abre um filho, Esc volta";
+      return { level: "info", message: `${iso.label} ${hint}` };
+    }
     const m = this.mode;
     const value = (id: number) => this.cell(id)?.value ?? "?";
     switch (m.kind) {

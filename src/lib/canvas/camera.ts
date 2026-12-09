@@ -6,6 +6,12 @@ export const MAX_SCALE = 4;
 
 const clamp = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
 
+export interface View {
+  x: number;
+  y: number;
+  s: number;
+}
+
 interface Size {
   width: number;
   height: number;
@@ -69,9 +75,17 @@ export class Camera {
   /** Leva o ponto (wx, wy) do mundo ao centro da vista. */
   centerOn(wx: number, wy: number, scale = this.scale, animate = true) {
     const { width, height } = this.screen();
-    const to = { x: width / 2 - wx * scale, y: height / 2 - wy * scale, s: scale };
+    this.goTo({ x: width / 2 - wx * scale, y: height / 2 - wy * scale, s: scale }, animate);
+  }
+
+  /** Posição e escala atuais, para voltar a elas com `goTo`. */
+  save(): View {
+    return { x: this.world.x, y: this.world.y, s: this.scale };
+  }
+
+  goTo(to: View, animate = true) {
     this.stop();
-    this.target = scale;
+    this.target = to.s;
     if (!animate) {
       this.world.position.set(to.x, to.y);
       this.world.scale.set(to.s);

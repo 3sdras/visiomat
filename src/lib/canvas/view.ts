@@ -1,23 +1,42 @@
 import { gsap } from "gsap";
 import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
-import type { CellDto, Script } from "../types";
-import { Camera } from "./camera";
+import type { CellDto, OpenedDto, Script, Step } from "../types";
+import { Camera, type View } from "./camera";
 import { CellView, makeGlobTextures, type GlobTextures, type Highlight } from "./cellView";
 import { cellLayout } from "./layout";
-import { Reaction } from "./reaction";
+import { Reaction, type RestTarget } from "./reaction";
 import { theme } from "./theme";
 
 const DRAG_THRESHOLD = 4;
 const ZOOM_CLICK = 1.5;
 const SPAWN_STEP = 110;
 const SPAWN_MARGIN = 50;
+const DOUBLE_CLICK_MS = 350;
+/** Opacidade da cena atrás do modo isolamento. */
+const DIMMED = 0.15;
+/** Pausa no resultado antes de voltar à vista aberta. */
+const REPLAY_HOLD = 0.6;
 
 export interface ViewHandlers {
   click(id: number): void;
   background(): void;
   move(id: number, x: number, y: number): void;
+  /** Duplo clique numa célula da cena. */
+  open(id: number): void;
+  /** Duplo clique num filho da célula aberta. */
+  openChild(id: number): void;
 }
+
+/** Nível aberto: a mãe montada desenhada no lugar da célula `anchor`. */
+interface Isolated {
+  anchor: number;
+  opened: OpenedDto;
+  view: CellView;
+}
+
+const find = <T extends Step["type"]>(script: Script, type: T) =>
+  script.flat().find((s): s is Extract<Step, { type: T }> => s.type === type);
 
 type Gesture =
   | { kind: "drag"; id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean }
@@ -44,6 +63,14 @@ export class SceneView {
   private destroyed = false;
   /** Durante a reação a vista não segue a cena e não aceita gestos em células. */
   private frozen = false;
+  private isoLayer = new Container();
+  private iso: Isolated | null = null;
+  /** Câmera antes de entrar no isolamento. */
+  private saved: View | null = null;
+  private replaying: { reaction: Reaction; done: () => void } | null = null;
+  /** Filho da célula aberta sob o último pointerdown. */
+  private isoHit: number | null = null;
+  private lastTap = { id: -1, t: 0 };
 
   constructor(private handlers: ViewHandlers) {}
 
@@ -96,6 +123,8 @@ export class SceneView {
     }
     this.app = null;
     this.views.clear();
+    this.iso = null;
+    this.replaying = null;
   }
 
   /** `candidates`: o estado pede um operando; a célula sob o cursor ganha destaque. */
@@ -150,6 +179,104 @@ export class SceneView {
       view.container.visible = true;
       this.unfreeze();
     }
+  }
+
+  /** Mostra a célula aberta no lugar de `anchorId`, com a cena esmaecida. */
+  showLevel(anchorId: number, opened: OpenedDto) {
+    const anchor = this.views.get(anchorId);
+    if (!this.textures || !this.camera || !anchor) return;
+    this.saved ??= this.camera.save();
+    this.clearLevel();
+    const byId = new Map(opened.children.map((c) => [c.id, c]));
+    const view = new CellView(this.textures);
+    view.setResolution(this.textResolution());
+    view.update(opened.mother, true, (id) => byId.get(id));
+    view.container.position.copyFrom(anchor.container.position);
+    view.container.on("pointerdown", (e) => this.onIsoDown(e));
+    this.isoLayer.addChild(view.container);
+    this.world.addChild(this.isoLayer);
+    this.iso = { anchor: anchorId, opened, view };
+    this.applyIsolation();
+    this.camera.centerOn(anchor.container.x, anchor.container.y);
+  }
+
+  exitIsolation() {
+    this.clearLevel();
+    this.applyIsolation();
+    if (this.saved) this.camera?.goTo(this.saved);
+    this.saved = null;
+  }
+
+  /** Reexecuta o roteiro da célula aberta; termina de volta na vista aberta. */
+  replay(): Promise<void> {
+    const iso = this.iso;
+    if (!iso || !this.textures) return Promise.resolve();
+    this.stopReplay();
+    const reaction = new Reaction(
+      this.textures,
+      iso.view.snapshot(),
+      iso.opened.children,
+      iso.opened.script,
+      restTarget(iso.opened.script),
+      this.textResolution(),
+    );
+    reaction.container.position.copyFrom(iso.view.container.position);
+    iso.view.container.visible = false;
+    this.isoLayer.addChild(reaction.container);
+    return new Promise((resolve) => {
+      const done = () => {
+        if (this.replaying?.reaction !== reaction) return;
+        this.replaying = null;
+        reaction.destroy();
+        iso.view.container.visible = true;
+        resolve();
+      };
+      this.replaying = { reaction, done };
+      void reaction.play().then(() =>
+        gsap.delayedCall(REPLAY_HOLD, () => {
+          if (this.replaying?.reaction !== reaction) return;
+          done();
+          gsap.fromTo(iso.view.container, { alpha: 0 }, { alpha: 1, duration: 0.3 });
+        }),
+      );
+    });
+  }
+
+  /** Interrompe a reexecução, voltando à vista aberta. */
+  stopReplay() {
+    this.replaying?.done();
+  }
+
+  private clearLevel() {
+    this.stopReplay();
+    this.iso?.view.destroy();
+    this.iso = null;
+    this.isoLayer.removeChildren();
+  }
+
+  private applyIsolation() {
+    for (const [id, v] of this.views) {
+      v.container.visible = id !== this.iso?.anchor;
+      v.container.alpha = this.iso ? DIMMED : 1;
+    }
+  }
+
+  private onIsoDown(e: FederatedPointerEvent) {
+    const iso = this.iso;
+    if (!iso) return;
+    const p = e.getLocalPosition(iso.view.container);
+    const hit = iso.view
+      .snapshot()
+      .children.find((c) => Math.abs(p.x - c.x) <= c.width / 2 && Math.abs(p.y - c.y) <= c.height / 2);
+    this.isoHit = hit?.id ?? null;
+  }
+
+  /** Segundo clique na mesma célula dentro do intervalo de duplo clique. */
+  private isDouble(id: number) {
+    const now = performance.now();
+    const double = id === this.lastTap.id && now - this.lastTap.t < DOUBLE_CLICK_MS;
+    this.lastTap = double ? { id: -1, t: 0 } : { id, t: now };
+    return double;
   }
 
   /** Tremida curta de erro nas células envolvidas. */
@@ -242,6 +369,7 @@ export class SceneView {
         this.views.delete(id);
       }
     }
+    this.applyIsolation();
   }
 
   private highlightOf(id: number): Highlight {
@@ -263,10 +391,11 @@ export class SceneView {
   private onScale() {
     const r = this.textResolution();
     for (const v of this.views.values()) v.setResolution(r);
+    this.iso?.view.setResolution(r);
   }
 
   private onCellDown(id: number, e: FederatedPointerEvent) {
-    if (this.frozen || this.space || this.tool !== "select" || e.button !== 0) return;
+    if (this.frozen || this.iso || this.space || this.tool !== "select" || e.button !== 0) return;
     const view = this.views.get(id);
     if (!view) return;
     e.stopPropagation();
@@ -314,11 +443,16 @@ export class SceneView {
     this.gesture = null;
     this.updateCursor();
     if (g.kind === "pan") {
-      if (!g.moved) this.handlers.background();
+      const hit = this.isoHit;
+      this.isoHit = null;
+      if (g.moved) return;
+      if (!this.iso) this.handlers.background();
+      else if (hit !== null && this.isDouble(hit)) this.handlers.openChild(hit);
       return;
     }
     if (!g.moved) {
-      this.handlers.click(g.id);
+      if (this.isDouble(g.id)) this.handlers.open(g.id);
+      else this.handlers.click(g.id);
       return;
     }
     const p = this.views.get(g.id)?.container.position;
@@ -357,4 +491,13 @@ export class SceneView {
     this.app.stage.cursor = cursor;
     for (const v of this.views.values()) v.container.cursor = cursor === "default" ? "pointer" : cursor;
   }
+}
+
+/** Onde a célula resto surge na reexecução: à direita do resultado compacto. */
+function restTarget(script: Script): RestTarget | null {
+  if (!find(script, "spawn")) return null;
+  const count = find(script, "setAside")?.globs.length ?? 0;
+  const result = find(script, "collapse")?.result.length ?? 0;
+  const x = cellLayout(result).width / 2 + SPAWN_MARGIN + cellLayout(count).width / 2;
+  return { x, y: 0, count };
 }

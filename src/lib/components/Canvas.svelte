@@ -2,8 +2,10 @@
   import { onMount } from "svelte";
   import { app } from "$lib/state.svelte";
   import type { SceneView } from "$lib/canvas/view";
+  import type { Isolation } from "$lib/isolation";
+  import Trail from "./Trail.svelte";
 
-  let { view }: { view: SceneView } = $props();
+  let { view, isolation }: { view: SceneView; isolation: Isolation } = $props();
   let host = $state<HTMLDivElement>();
 
   onMount(() => {
@@ -18,7 +20,9 @@
   $effect(() => view.setTool(app.tool));
 </script>
 
-<div class="canvas" bind:this={host}></div>
+<div class="canvas" bind:this={host}>
+  <Trail {isolation} />
+</div>
 
 <style>
   .canvas {

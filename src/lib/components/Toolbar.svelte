@@ -63,7 +63,7 @@
         class="key"
         class:zero={d === 0}
         title="Criar célula {d}"
-        disabled={app.animating}
+        disabled={app.locked}
         onclick={() => assembly.newCell(d)}
         >{d}</button
       >
@@ -77,17 +77,17 @@
       <button
         {title}
         class:active={chosenOp === op}
-        disabled={app.animating || (kind !== "picked" && kind !== "awaitingB")}
+        disabled={app.locked || (kind !== "picked" && kind !== "awaitingB")}
         onclick={() => assembly.op(op)}>{OP_SYMBOL[op]}</button
       >
     {/each}
     <button
       title="Oposto"
       class:active={kind === "awaitingNeg"}
-      disabled={app.animating || (kind !== "idle" && kind !== "awaitingNeg")}
+      disabled={app.locked || (kind !== "idle" && kind !== "awaitingNeg")}
       onclick={() => assembly.neg()}>±</button
     >
-    <button title="Igual" disabled={app.animating || kind !== "assembled"} onclick={() => assembly.equals()}
+    <button title="Igual" disabled={app.locked || kind !== "assembled"} onclick={() => assembly.equals()}
       >=</button
     >
   </div>

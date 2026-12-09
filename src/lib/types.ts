@@ -56,3 +56,15 @@ export interface EvalDto {
   scene: SceneDto;
   script: Script | null;
 }
+
+/** Célula aberta: mãe como estava montada, filhos e roteiro para reexecutar. */
+export interface OpenedDto {
+  mother: CellDto;
+  children: CellDto[];
+  script: Script;
+}
+
+export interface OpenDto {
+  status: StatusDto;
+  opened: OpenedDto | null;
+}

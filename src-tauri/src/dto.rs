@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
-use crate::engine::scene::{Level, Scene, Status};
+use crate::engine::scene::{Level, Opened, Scene, Status};
 use crate::engine::script::Script;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -104,7 +104,7 @@ impl From<Status> for StatusDto {
 }
 
 impl CellDto {
-    fn new(cell: &Cell, top_level: bool) -> Self {
+    pub fn new(cell: &Cell, top_level: bool) -> Self {
         let (kind, children, op_symbol) = match &cell.state {
             CellState::Loose => (CellKind::Loose, vec![], None),
             CellState::Assembled { op, children } => (
@@ -158,4 +158,29 @@ impl SceneDto {
 pub struct EvalDto {
     pub scene: SceneDto,
     pub script: Option<Script>,
+}
+
+/// Célula aberta: mãe montada (rótulo e símbolo da operação), filhos e roteiro para reexecutar.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OpenedDto {
+    pub mother: CellDto,
+    pub children: Vec<CellDto>,
+    pub script: Script,
+}
+
+impl From<&Opened> for OpenedDto {
+    fn from(o: &Opened) -> Self {
+        OpenedDto {
+            mother: CellDto::new(&o.mother, false),
+            children: o.children.iter().map(|c| CellDto::new(c, false)).collect(),
+            script: o.script.clone(),
+        }
+    }
+}
+
+/// Resposta de `open_cell`: a cena não muda; `opened` ausente em erro.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct OpenDto {
+    pub status: StatusDto,
+    pub opened: Option<OpenedDto>,
 }

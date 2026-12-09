@@ -94,10 +94,10 @@ Máquina de estados de montagem no front (UI); cada transição que altera célu
 - Clique vs arrasto: movimento > 4 px = arrasto (move, `move_cell` no pointerup); caso contrário, clique.
 - Só células de nível superior (soltas ou compactas) são operandos. Mãe montada não é operando na v1.
 - Teclado: `0`–`9` cria célula no centro da vista e a usa como próximo operando se o estado pedir um (digitar `3 + 5 Enter` funciona); `+ - * /` operações; `Enter` igual; `Esc` cancela; `Delete` remove; `V`, `Z`.
-- Abrir: duplo clique em célula compacta → modo isolamento (resto da cena esmaece, câmera centraliza), mostra os filhos e REEXECUTA o roteiro; os filhos podem ser abertos (trilha no topo: `cena › 16 › 8`); Esc sai um nível.
+- Abrir: duplo clique em célula compacta → modo isolamento (resto da cena esmaece, câmera centraliza), mostra os filhos e REEXECUTA o roteiro; ao fim volta à vista aberta, de onde os filhos podem ser abertos (trilha no topo: `cena › 16 › 8`, com Reexecutar); Esc interrompe a reexecução e sai um nível; ao sair, a câmera volta onde estava.
 
 ## 6. Comandos Tauri
-`create_cell(value: i64, x, y)`, `move_cell(id, x, y)`, `delete_cells(ids)`, `assemble(a, op, b)`, `assemble_neg(a)`, `cancel_assembly(mother)`, `evaluate(mother) -> { scene, script }`, `open_cell(id) -> { children: Vec<CellDto>, script }`.
+`create_cell(value: i64, x, y)`, `move_cell(id, x, y)`, `delete_cells(ids)`, `assemble(a, op, b)`, `assemble_neg(a)`, `cancel_assembly(mother)`, `evaluate(mother) -> { scene, script }`, `open_cell(path) -> { status, opened: { mother, children, script } }` (`path` = item de nível superior seguido dos filhos abertos, ex. `[16, 8]`; só leitura).
 Todos retornam `SceneDto { cells, status }` (exceto onde indicado). Violação de regra → `status.level = Error` com mensagem, cena inalterada; nunca `Err` para regra de negócio.
 
 Status: Error tem prioridade; senão Warning se houver ≥ 2 itens de nível superior soltos (mãe montada conta como um) — "N valores soltos: não formam uma única expressão"; senão Ok.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Assembly } from "$lib/assembly";
+  import { Isolation } from "$lib/isolation";
   import { app } from "$lib/state.svelte";
   import { SceneView } from "$lib/canvas/view";
   import type { OpName } from "$lib/types";
@@ -13,8 +14,11 @@
     click: (id) => assembly.clickCell(id),
     background: () => assembly.cancel(),
     move: (id, x, y) => assembly.move(id, x, y),
+    open: (id) => isolation.open(id),
+    openChild: (id) => isolation.openChild(id),
   });
-  const assembly = new Assembly(view);
+  const assembly: Assembly = new Assembly(view);
+  const isolation: Isolation = new Isolation(view);
 
   onMount(() => assembly.load());
 
@@ -26,13 +30,17 @@
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
     if (e.metaKey || e.ctrlKey) return;
     const k = e.key;
-    if (/^[0-9]$/.test(k)) assembly.newCell(Number(k));
+    if (k === "v" || k === "V") app.tool = "select";
+    else if (k === "z" || k === "Z") app.tool = "zoom";
+    else if (app.isolation) {
+      // No isolamento só Esc (sobe um nível) faz algo além das ferramentas.
+      if (k !== "Escape") return;
+      isolation.up();
+    } else if (/^[0-9]$/.test(k)) assembly.newCell(Number(k));
     else if (k in OP_KEYS) assembly.op(OP_KEYS[k]);
     else if (k === "Enter" || k === "=") assembly.equals();
     else if (k === "Escape") assembly.cancel();
     else if (k === "Delete" || k === "Backspace") assembly.remove();
-    else if (k === "v" || k === "V") app.tool = "select";
-    else if (k === "z" || k === "Z") app.tool = "zoom";
     else return;
     e.preventDefault();
   }
@@ -42,7 +50,7 @@
 
 <div class="app">
   <Toolbar {view} {assembly} />
-  <Canvas {view} />
+  <Canvas {view} {isolation} />
   <Panel {view} />
   <StatusBar />
 </div>

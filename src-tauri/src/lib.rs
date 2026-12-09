@@ -20,6 +20,7 @@ pub fn run() {
             commands::assemble_neg,
             commands::cancel_assembly,
             commands::evaluate,
+            commands::open_cell,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

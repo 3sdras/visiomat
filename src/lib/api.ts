@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EvalDto, OpName, SceneDto } from "./types";
+import type { EvalDto, OpenDto, OpName, SceneDto } from "./types";
 
 export const getScene = () => invoke<SceneDto>("get_scene");
 
@@ -21,3 +21,6 @@ export const cancelAssembly = (mother: number) =>
   invoke<SceneDto>("cancel_assembly", { mother });
 
 export const evaluate = (mother: number) => invoke<EvalDto>("evaluate", { mother });
+
+/** `path`: item de nível superior seguido dos filhos abertos dentro dele. */
+export const openCell = (path: number[]) => invoke<OpenDto>("open_cell", { path });
