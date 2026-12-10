@@ -31,8 +31,15 @@
   function onKeydown(e: KeyboardEvent) {
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
-    if (e.metaKey || e.ctrlKey) return;
     const k = e.key;
+    // Desfazer e refazer (ESPEC-v3 §4).
+    if ((e.metaKey || e.ctrlKey) && (k === "z" || k === "Z") && !app.isolation) {
+      if (e.shiftKey) assembly.redo();
+      else assembly.undo();
+      e.preventDefault();
+      return;
+    }
+    if (e.metaKey || e.ctrlKey) return;
     if (k === "v" || k === "V") app.tool = "select";
     else if (k === "z" || k === "Z") app.tool = "zoom";
     else if ((k === " " || k === "ArrowRight") && app.step) view.nextStep();
@@ -42,6 +49,8 @@
       isolation.up();
     } else if (/^[0-9]$/.test(k)) assembly.newCell(Number(k));
     else if (k in OP_KEYS) assembly.op(OP_KEYS[k]);
+    else if (k === "(") assembly.open();
+    else if (k === ")") assembly.close();
     else if (app.scene.module === "algebra" && (k === "x" || k === "X")) assembly.newVar();
     else if (app.scene.module === "algebra" && k in ALGEBRA_OPS) assembly.op(ALGEBRA_OPS[k]);
     else if (app.scene.module === "algebra" && (k === "b" || k === "B")) assembly.balance();

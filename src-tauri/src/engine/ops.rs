@@ -96,7 +96,8 @@ pub fn compute(module: Module, op: Op, a: &Poly, b: &Poly) -> Result<Outcome, St
             a.checked_mul(b)
         }
         Op::Div => return divide(module, a, b),
-        Op::Pow if module.has_boxes() => return power(a, b),
+        // Inteiros também têm potência, pelos botões ² e ³ (ESPEC-v3 §3).
+        Op::Pow if module != Module::Fractions => return power(a, b),
         Op::Subst if module.has_boxes() => return substitute(a, b),
         Op::Pow | Op::Subst => return Err(ERR_MODULE.into()),
     };

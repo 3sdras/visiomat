@@ -13,11 +13,35 @@ use crate::engine::ops::Module;
 use crate::engine::scene::{Guess, Scene};
 use crate::engine::script::Script;
 
+/// Passos guardados para desfazer, por módulo (ESPEC-v3 §4).
+const HISTORY: usize = 10;
+const ERR_NO_UNDO: &str = "nada para desfazer";
+const ERR_NO_REDO: &str = "nada para refazer";
+
 /// Uma cena por módulo; trocar de módulo guarda a cena do anterior (ESPEC-v2 §11).
 #[derive(Debug, Default)]
 pub struct Workspace {
     module: Module,
     scenes: BTreeMap<Module, Scene>,
+    timelines: BTreeMap<Module, Timeline>,
+    /// Caixa-mistério: a cena do começo da rodada, para o Apagar tudo.
+    round: Option<Scene>,
+}
+
+/// Cenas sem contas montadas, antes (`past`) e depois (`future`) da atual.
+#[derive(Debug, Default)]
+struct Timeline {
+    past: Vec<Scene>,
+    future: Vec<Scene>,
+}
+
+impl Timeline {
+    fn push_past(&mut self, scene: Scene) {
+        self.past.push(scene);
+        if self.past.len() > HISTORY {
+            self.past.remove(0);
+        }
+    }
 }
 
 impl Workspace {
@@ -40,6 +64,67 @@ impl Workspace {
         self.module = module;
         self.scene()
     }
+
+    /// Roda `f` na cena; se ela mudou, a de antes entra no histórico, desde que não tivesse conta
+    /// montada (montar e `=` contam como um passo só). Erro deixa a cena como estava.
+    pub fn record<R>(&mut self, f: impl FnOnce(&mut Scene) -> R) -> R {
+        let before = self.scene().clone();
+        let result = f(self.scene());
+        if *self.scene() != before && before.settled() {
+            let t = self.timelines.entry(self.module).or_default();
+            t.push_past(before);
+            t.future.clear();
+        }
+        result
+    }
+
+    pub fn undo(&mut self) -> Result<(), String> {
+        let current = self.scene().clone();
+        let t = self.timelines.entry(self.module).or_default();
+        let previous = t.past.pop().ok_or(ERR_NO_UNDO)?;
+        // Uma conta montada pela metade só é descartada.
+        if current.settled() {
+            t.future.push(current);
+        }
+        self.scenes.insert(self.module, previous);
+        Ok(())
+    }
+
+    pub fn redo(&mut self) -> Result<(), String> {
+        let current = self.scene().clone();
+        let t = self.timelines.entry(self.module).or_default();
+        let next = t.future.pop().ok_or(ERR_NO_REDO)?;
+        t.push_past(current);
+        self.scenes.insert(self.module, next);
+        Ok(())
+    }
+
+    /// Apagar tudo; na Caixa-mistério, volta ao começo da rodada.
+    pub fn clear(&mut self) {
+        let round = self.round.clone().filter(|_| self.module == Module::Mystery);
+        self.record(|s| match &round {
+            Some(start) => s.restart(start),
+            None => s.clear(),
+        });
+    }
+
+    /// Palpite e desafio novo zeram o histórico: desfazer não devolve pontos (ESPEC-v3 §4).
+    fn forget(&mut self) {
+        self.timelines.remove(&self.module);
+    }
+
+    /// Diz ao front se há o que desfazer e refazer.
+    fn stamp(&self, mut dto: SceneDto) -> SceneDto {
+        let t = self.timelines.get(&self.module);
+        dto.can_undo = t.is_some_and(|t| !t.past.is_empty());
+        dto.can_redo = t.is_some_and(|t| !t.future.is_empty());
+        dto
+    }
+
+    fn stamp_eval(&self, mut dto: EvalDto) -> EvalDto {
+        dto.scene = self.stamp(dto.scene);
+        dto
+    }
 }
 
 pub type SceneState = Mutex<Workspace>;
@@ -61,16 +146,46 @@ fn with_scene<T>(
     f: impl FnOnce(&mut Scene) -> Result<T, String>,
 ) -> SceneDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
-    let scene = ws.scene();
-    let result = f(scene);
-    respond(scene, result)
+    let result = ws.record(f);
+    let dto = respond(ws.scene(), result);
+    ws.stamp(dto)
+}
+
+/// Desfazer, refazer e apagar tudo (ESPEC-v3 §4).
+fn with_workspace(
+    state: State<'_, SceneState>,
+    f: impl FnOnce(&mut Workspace) -> Result<(), String>,
+) -> SceneDto {
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    let result = f(&mut ws);
+    let dto = respond(ws.scene(), result);
+    ws.stamp(dto)
 }
 
 #[tauri::command]
 pub fn set_module(state: State<'_, SceneState>, module: ModuleDto) -> SceneDto {
-    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
-    let scene = ws.set_module(module.into());
-    respond(scene, Ok::<(), String>(()))
+    with_workspace(state, |ws| {
+        ws.set_module(module.into());
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn undo(state: State<'_, SceneState>) -> SceneDto {
+    with_workspace(state, Workspace::undo)
+}
+
+#[tauri::command]
+pub fn redo(state: State<'_, SceneState>) -> SceneDto {
+    with_workspace(state, Workspace::redo)
+}
+
+#[tauri::command]
+pub fn clear(state: State<'_, SceneState>) -> SceneDto {
+    with_workspace(state, |ws| {
+        ws.clear();
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -93,21 +208,24 @@ pub fn create_cell(
 #[tauri::command]
 pub fn refine(state: State<'_, SceneState>, cell: u64, parts: u8) -> EvalDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
-    transform_dto(ws.scene(), CellId(cell), |s, id| s.refine(id, parts))
+    let dto = ws.record(|s| transform_dto(s, CellId(cell), |s, id| s.refine(id, parts)));
+    ws.stamp_eval(dto)
 }
 
 /// Juntar: uma reação da própria célula.
 #[tauri::command]
 pub fn coarsen(state: State<'_, SceneState>, cell: u64) -> EvalDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
-    transform_dto(ws.scene(), CellId(cell), Scene::coarsen)
+    let dto = ws.record(|s| transform_dto(s, CellId(cell), Scene::coarsen));
+    ws.stamp_eval(dto)
 }
 
 /// Simplificar (ESPEC-v2 §10.2): uma reação da própria célula.
 #[tauri::command]
 pub fn simplify(state: State<'_, SceneState>, cell: u64) -> EvalDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
-    transform_dto(ws.scene(), CellId(cell), Scene::simplify)
+    let dto = ws.record(|s| transform_dto(s, CellId(cell), Scene::simplify));
+    ws.stamp_eval(dto)
 }
 
 pub fn transform_dto(
@@ -119,10 +237,12 @@ pub fn transform_dto(
         Ok(script) => EvalDto {
             scene: respond(scene, Ok::<(), String>(())),
             reactions: vec![ReactionDto { mother: id.0, script }],
+            stages: vec![],
         },
         Err(e) => EvalDto {
             scene: respond(scene, Err::<(), String>(e)),
             reactions: vec![],
+            stages: vec![],
         },
     }
 }
@@ -132,9 +252,13 @@ pub fn create_var(state: State<'_, SceneState>, x: f64, y: f64) -> SceneDto {
     with_scene(state, |s| s.create_var(x, y))
 }
 
+/// Arrastar não entra no histórico (ESPEC-v3 §4).
 #[tauri::command]
 pub fn move_cell(state: State<'_, SceneState>, id: u64, x: f64, y: f64) -> SceneDto {
-    with_scene(state, |s| s.move_cell(CellId(id), x, y))
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    let result = ws.scene().move_cell(CellId(id), x, y);
+    let dto = respond(ws.scene(), result);
+    ws.stamp(dto)
 }
 
 #[tauri::command]
@@ -146,6 +270,18 @@ pub fn delete_cells(state: State<'_, SceneState>, ids: Vec<u64>) -> SceneDto {
 #[tauri::command]
 pub fn assemble(state: State<'_, SceneState>, a: u64, op: OpDto, b: u64) -> SceneDto {
     with_scene(state, |s| s.assemble(CellId(a), op.into(), CellId(b)))
+}
+
+/// `)` (ESPEC-v3 §2).
+#[tauri::command]
+pub fn group(state: State<'_, SceneState>, mother: u64) -> SceneDto {
+    with_scene(state, |s| s.group(CellId(mother)))
+}
+
+/// Botões ² e ³ (ESPEC-v3 §3).
+#[tauri::command]
+pub fn assemble_power(state: State<'_, SceneState>, a: u64, n: i64) -> SceneDto {
+    with_scene(state, |s| s.assemble_power(CellId(a), n))
 }
 
 #[tauri::command]
@@ -170,13 +306,23 @@ pub fn check_equation(state: State<'_, SceneState>, equation: u64) -> SceneDto {
 
 #[tauri::command]
 pub fn new_challenge(state: State<'_, SceneState>, level: u8, x: f64, y: f64) -> SceneDto {
-    with_scene(state, |s| s.new_challenge(level, x, y))
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    let result = ws.scene().new_challenge(level, x, y);
+    if result.is_ok() {
+        ws.forget();
+        ws.round = Some(ws.scene().clone());
+    }
+    let dto = respond(ws.scene(), result);
+    ws.stamp(dto)
 }
 
 #[tauri::command]
 pub fn guess(state: State<'_, SceneState>, value: i64) -> GuessDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
-    guess_dto(ws.scene(), value)
+    let mut dto = guess_dto(ws.scene(), value);
+    ws.forget();
+    dto.scene = ws.stamp(dto.scene);
+    dto
 }
 
 /// Errou → status "não é n" (amarelo); acertou → "acertou! ? = n" (verde) e os roteiros.
@@ -229,15 +375,26 @@ pub fn guess_dto(scene: &mut Scene, value: i64) -> GuessDto {
 #[tauri::command]
 pub fn evaluate(state: State<'_, SceneState>, mother: u64) -> EvalDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
-    evaluate_dto(ws.scene(), CellId(mother))
+    let dto = ws.record(|s| evaluate_dto(s, CellId(mother)));
+    ws.stamp_eval(dto)
 }
 
-/// `mother` pode ser uma balança: um roteiro por lado montado.
+/// `mother` pode ser uma balança: um roteiro por lado montado. Com grupos, um roteiro por nível,
+/// de dentro para fora, e a cena de antes de cada um.
 pub fn evaluate_dto(scene: &mut Scene, mother: CellId) -> EvalDto {
+    let mut stages = vec![];
     let result = if scene.equation(mother).is_some() {
         scene.evaluate_equation(mother)
     } else {
-        scene.evaluate(mother).map(|script| vec![(mother, script)])
+        scene.evaluate_nested(mother).map(|levels| {
+            if levels.len() > 1 {
+                stages = levels
+                    .iter()
+                    .map(|(_, _, before)| SceneDto::new(before, before.status().into()))
+                    .collect();
+            }
+            levels.into_iter().map(|(m, script, _)| (m, script)).collect()
+        })
     };
     match result {
         Ok(list) => EvalDto {
@@ -246,10 +403,12 @@ pub fn evaluate_dto(scene: &mut Scene, mother: CellId) -> EvalDto {
                 .into_iter()
                 .map(|(m, script)| ReactionDto { mother: m.0, script })
                 .collect(),
+            stages,
         },
         Err(e) => EvalDto {
             scene: respond(scene, Err::<(), String>(e)),
             reactions: vec![],
+            stages: vec![],
         },
     }
 }
@@ -283,6 +442,103 @@ mod tests {
     use super::*;
     use crate::dto::{CellKind, SignDto};
     use crate::engine::expr::Op;
+
+    fn top_labels(ws: &mut Workspace) -> Vec<String> {
+        let s = ws.scene();
+        s.top_level().iter().map(|id| s.cell(*id).unwrap().label()).collect()
+    }
+
+    #[test]
+    fn undo_and_redo_skip_half_built_operations() {
+        let mut ws = Workspace::default();
+        let a = ws.record(|s| s.create_cell(3, 0.0, 0.0)).unwrap();
+        let b = ws.record(|s| s.create_cell(5, 0.0, 0.0)).unwrap();
+        let m = ws.record(|s| s.assemble(a, Op::Add, b)).unwrap();
+        ws.record(|s| evaluate_dto(s, m));
+        assert_eq!(top_labels(&mut ws), ["3 + 5 = 8"]);
+        // Montar e `=` são um passo só.
+        ws.undo().unwrap();
+        assert_eq!(top_labels(&mut ws), ["3", "5"]);
+        ws.undo().unwrap();
+        assert_eq!(top_labels(&mut ws), ["3"]);
+        ws.redo().unwrap();
+        ws.redo().unwrap();
+        assert_eq!(top_labels(&mut ws), ["3 + 5 = 8"]);
+        assert_eq!(ws.redo(), Err(ERR_NO_REDO.to_string()));
+        // Arrastar não entra; uma ação nova apaga o que havia para refazer.
+        ws.scene().move_cell(m, 9.0, 9.0).unwrap();
+        ws.undo().unwrap();
+        ws.record(|s| s.create_cell(1, 0.0, 0.0)).unwrap();
+        assert_eq!(ws.redo(), Err(ERR_NO_REDO.to_string()));
+        // Erro não entra no histórico.
+        let r = ws.record(|s| s.create_cell(1000, 0.0, 0.0));
+        assert!(r.is_err());
+        ws.undo().unwrap();
+        assert_eq!(top_labels(&mut ws), ["3", "5"]);
+    }
+
+    #[test]
+    fn history_keeps_ten_steps_per_module() {
+        let mut ws = Workspace::default();
+        for v in 1..=12 {
+            ws.record(|s| s.create_cell(v, 0.0, 0.0)).unwrap();
+        }
+        ws.set_module(Module::Algebra);
+        assert_eq!(ws.undo(), Err(ERR_NO_UNDO.to_string()));
+        ws.set_module(Module::Integers);
+        for _ in 0..10 {
+            ws.undo().unwrap();
+        }
+        assert_eq!(ws.undo(), Err(ERR_NO_UNDO.to_string()));
+        assert_eq!(top_labels(&mut ws), ["1", "2"]);
+        let dto = respond(ws.scene(), Ok::<(), String>(()));
+        let dto = ws.stamp(dto);
+        assert!(!dto.can_undo && dto.can_redo);
+    }
+
+    #[test]
+    fn clear_is_undoable_and_restarts_the_mystery_round() {
+        let mut ws = Workspace::default();
+        ws.record(|s| s.create_cell(3, 0.0, 0.0)).unwrap();
+        ws.clear();
+        assert!(top_labels(&mut ws).is_empty());
+        ws.undo().unwrap();
+        assert_eq!(top_labels(&mut ws), ["3"]);
+
+        ws.set_module(Module::Mystery);
+        ws.scene().new_challenge(1, 0.0, 0.0).unwrap();
+        ws.forget();
+        ws.round = Some(ws.scene().clone());
+        let start = ws.scene().clone();
+        ws.record(|s| s.create_cell(2, 0.0, 0.0)).unwrap();
+        ws.clear();
+        assert_eq!(*ws.scene(), start);
+        ws.undo().unwrap();
+        assert_eq!(ws.scene().top_level().len(), 2);
+    }
+
+    #[test]
+    fn nested_evaluation_sends_one_stage_per_level() {
+        let mut s = Scene::default();
+        let (two, three, four) = (
+            s.create_cell(2, 0.0, 0.0).unwrap(),
+            s.create_cell(3, 0.0, 0.0).unwrap(),
+            s.create_cell(4, 0.0, 0.0).unwrap(),
+        );
+        let g = s.assemble(three, Op::Add, four).unwrap();
+        s.group(g).unwrap();
+        let m = s.assemble(two, Op::Mul, g).unwrap();
+        let dto = respond(&s, Ok::<(), String>(()));
+        let group = dto.cells.iter().find(|c| c.id == g.0).unwrap();
+        // O valor previsto não vaza antes do `=`.
+        assert_eq!(group.value, "3 + 4");
+        let dto = evaluate_dto(&mut s, m);
+        let mothers: Vec<u64> = dto.reactions.iter().map(|r| r.mother).collect();
+        assert_eq!(mothers, [g.0, m.0]);
+        assert_eq!(dto.stages.len(), 2);
+        assert!(dto.stages[1].cells.iter().any(|c| c.id == g.0 && c.kind == CellKind::Evaluated));
+        assert_eq!(dto.scene.cells[0].label, "2 × (3 + 4) = 14");
+    }
 
     #[test]
     fn each_module_keeps_its_own_scene() {

@@ -78,8 +78,9 @@ pub struct Cell {
 impl Cell {
     /// Rótulo da pílula (ESPEC §3).
     pub fn label(&self) -> String {
+        let expr = self.expr.ungrouped();
         let CellState::Evaluated { history } = &self.state else {
-            return self.expr.to_string();
+            return expr.to_string();
         };
         match division_with_remainder(history, &self.value) {
             Some((div, _, r)) if self.tag.as_deref() == Some(REMAINDER_TAG) => {
@@ -92,8 +93,8 @@ impl Cell {
                 _ => unreachable!("substituição com número de filhos diferente de 2"),
             },
             // `x²` em vez de `x² = x²` (ESPEC-v2 §4.1).
-            None if self.expr.to_string() == self.value.to_string() => self.expr.to_string(),
-            None => format!("{} = {}", self.expr, self.value),
+            None if expr.to_string() == self.value.to_string() => expr.to_string(),
+            None => format!("{expr} = {}", self.value),
         }
     }
 

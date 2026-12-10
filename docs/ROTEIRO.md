@@ -39,3 +39,15 @@
 9. Caixa-mistério: `[?] + 3` mostra 7 pontos com a caixa fechada; palpite 4 abre a caixa.
 10. Frações: `½ + ⅓` refina para sextos e dá `5/6`; `7 ÷ 2 = 3½`.
 11. O módulo Inteiros passa nos critérios 1–6 da v1 sem nenhuma mudança visível.
+
+# Marcos depois da v2 (`ESPEC-v3.md`)
+
+- [x] **M16 — Grupos, potências e histórico:** `( )` aninhados animados no `=` de dentro para fora, rótulos com
+  `( ) [ ] { }`, botões `x²` e `x³`, Apagar tudo, Desfazer e Refazer (10 passos por módulo).
+
+## Critérios de aceite (M16)
+1. `2 × ( 3 + 4 ) =`: o grupo anima primeiro (7), depois `2 × 7`: `2 × (3 + 4) = 14`.
+2. `( 2 × ( 3 + ( 4 − 1 ) ) ) − 5 =` mostra `{2 × [3 + (4 − 1)]} − 5` e termina em `= 7`.
+3. `5 ÷ ( 3 − 3 )`: erro vermelho ao fechar o `)`, cena inalterada.
+4. Em Inteiros, `3 x² =` dá `3² = 9`; `± 2 =` e depois `x³ =` dão `(−(2))³ = −8`.
+5. Apagar tudo e `⌘Z` trazem a cena de volta; `⇧⌘Z` refaz.

@@ -89,13 +89,13 @@ Máquina de estados de montagem no front (UI); cada transição que altera célu
 | Ocioso | clique em ± | aguarda operando | `−_` |
 | Aguarda operando | clique em célula | `assemble_neg(a)` | verde: `−(3) — clique em =` |
 | Aguarda B | clique em ± | aguarda operando, lembrando A e a operação (± de novo: volta a Aguarda B) | `2 × (−_)` |
-| Aguarda operando (vindo de Aguarda B) | clique em célula (não A) | `assemble_neg(b)` e `evaluate` na hora, com a animação; o oposto entra como B: `assemble(a, op, −b)` | verde: `2 × (−(3)) — clique em =` |
+| Aguarda operando (vindo de Aguarda B) | clique em célula (não A) | `assemble_neg(b)`; o oposto montado entra como B: `assemble(a, op, −(b))`; o `=` anima os dois níveis (ESPEC-v3 §2) | verde: `2 × (−(3)) — clique em =` |
 | Montada | `=` ou Enter | `evaluate(mãe)` → roteiro → animação → compacta | conforme a cena |
 | qualquer pré-`=` | Esc / clique no fundo | `cancel_assembly`: desfaz a mãe, A e B voltam soltas | conforme a cena |
 
 - Clique vs arrasto: movimento > 4 px = arrasto (move, `move_cell` no pointerup); caso contrário, clique.
 - Só células de nível superior (soltas ou compactas) são operandos. Mãe montada não é operando na v1.
-- Teclado: `0`–`9` cria célula no centro da vista e a usa como próximo operando se o estado pedir um (digitar `3 + 5 Enter` funciona); `+ - * /` operações; `Enter` igual; `Esc` cancela; `Delete` remove; `V`, `Z`.
+- Teclado: `0`–`9` cria célula no centro da vista e a usa como próximo operando se o estado pedir um (digitar `3 + 5 Enter` funciona); `+ - * /` operações; `Enter` igual; `Esc` cancela; `Delete` remove; `V`, `Z`. Grupos `(` `)` e `⌘Z`/`⇧⌘Z`: ESPEC-v3.
 - Abrir: duplo clique em célula compacta → modo isolamento (resto da cena esmaece, câmera centraliza), mostra os filhos e REEXECUTA o roteiro; ao fim volta à vista aberta, de onde os filhos podem ser abertos (trilha no topo: `cena › 16 › 8`, com Reexecutar); Esc interrompe a reexecução e sai um nível; ao sair, a câmera volta onde estava.
 
 ## 6. Comandos Tauri
@@ -106,7 +106,7 @@ Status: Error tem prioridade; senão Warning se houver ≥ 2 itens de nível sup
 
 ## 7. Interface
 - Grid: toolbar esquerda estreita | canvas | painel direito ~260 px; barra de status embaixo em largura total. Dark UI, alto contraste.
-- Toolbar: Selecionar (V), Zoom (Z; Alt = afastar) e Centralizar câmera, com ícone e nome; Nova célula como teclado numérico 0–9 (cada tecla cria a célula, como as teclas `0`–`9`); `+ − × ÷`, `±`, `=`. Botões só habilitados quando válidos no estado atual.
+- Toolbar: Selecionar (V), Zoom (Z; Alt = afastar) e Centralizar câmera, em ícones numa linha (com o nome na dica; desde o M16); Nova célula como teclado numérico 0–9 (cada tecla cria a célula, como as teclas `0`–`9`); `+ − × ÷`, `±`, `=`. Botões só habilitados quando válidos no estado atual.
 - Câmera: pan arrastando o fundo (V) ou Espaço+arrastar; scroll = zoom suave no cursor; limites 0,25–4.
 - Painel direito: uma linha por item de nível superior com o rótulo; clique centraliza a câmera nele. Recolhível
   (botão `›`/`‹` no canto; recolhido vira uma faixa de 32 px e o canvas ganha a largura); cada módulo lembra o seu

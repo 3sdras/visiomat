@@ -46,15 +46,35 @@ pub enum Expr {
     Var,
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
+    /// Grupo digitado pelo usuário (ESPEC-v3 §2): `( )`, `[ ]` ou `{ }` pela profundidade.
+    Group(Box<Expr>),
 }
 
 impl Expr {
+    /// Níveis de grupo: 0 sem grupo; 1 = `( )`, 2 = `[ ]`, 3 = `{ }`.
+    pub fn groups(&self) -> u8 {
+        match self {
+            Expr::Group(e) => 1 + e.groups(),
+            Expr::Neg(e) => e.groups(),
+            Expr::Bin(_, l, r) => l.groups().max(r.groups()),
+            Expr::Lit(_) | Expr::Pieces(..) | Expr::Var => 0,
+        }
+    }
+
+    /// A expressão sem o grupo de fora (o rótulo da própria célula não mostra os seus parênteses).
+    pub fn ungrouped(&self) -> &Expr {
+        match self {
+            Expr::Group(e) => e,
+            e => e,
+        }
+    }
+
     /// Texto de `self` como operando de `parent` (ESPEC §3).
     fn operand(&self, parent: Op, right: bool) -> String {
         let wrap = match self {
             Expr::Lit(q) => q.is_negative(),
             Expr::Pieces(n, _) => *n < 0,
-            Expr::Var => false,
+            Expr::Var | Expr::Group(_) => false,
             Expr::Neg(_) => true,
             Expr::Bin(op, ..) if right => op.precedence() <= parent.precedence(),
             Expr::Bin(op, ..) => op.precedence() < parent.precedence(),
@@ -73,12 +93,21 @@ impl fmt::Display for Expr {
             Expr::Lit(q) => write!(f, "{q}"),
             Expr::Pieces(n, d) => write!(f, "{}/{d}", Q::int(*n)),
             Expr::Var => write!(f, "x"),
+            Expr::Neg(e) if matches!(**e, Expr::Group(_)) => write!(f, "−{e}"),
             Expr::Neg(e) => write!(f, "−({e})"),
+            Expr::Group(e) => {
+                let (open, close) = match self.groups() {
+                    1 => ("(", ")"),
+                    2 => ("[", "]"),
+                    _ => ("{", "}"),
+                };
+                write!(f, "{open}{e}{close}")
+            }
             // Expoente e valor de x entram pelo valor (ESPEC-v2 §4.1).
             Expr::Bin(Op::Pow, base, exp) => {
                 let base = match base.as_ref() {
                     Expr::Lit(q) if !q.is_negative() => base.to_string(),
-                    Expr::Var => base.to_string(),
+                    Expr::Var | Expr::Group(_) => base.to_string(),
                     _ => format!("({base})"),
                 };
                 match exp.as_ref() {

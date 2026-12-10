@@ -40,12 +40,22 @@ export type Mode =
   | { kind: "idle" }
   | { kind: "picked"; a: number }
   | { kind: "awaitingB"; a: number; op: OpName }
-  /** `then`: o ± veio no meio da conta (`2 × ± 3`); o oposto, já resolvido, vira o B dela. */
+  /** `then`: o ± veio no meio da conta (`2 × ± 3`); o oposto montado vira o B dela. */
   | { kind: "awaitingNeg"; then?: { a: number; op: OpName } }
   /** A escolhida, botão `⚖ =`: falta o lado direito da balança. */
   | { kind: "awaitingEq"; a: number }
   /** `mother` pode ser uma balança com os dois lados montados. */
   | { kind: "assembled"; mother: number };
+
+/** Grupo aberto com `(` (ESPEC-v3 §2): o estado de fora, retomado com o grupo no `)`. */
+export type Frame = Extract<Mode, { kind: "idle" | "awaitingB" | "awaitingNeg" }>;
+
+/** A célula A e a operação que esperam um grupo, se houver. */
+function waiting(f: Mode): { a: number; op: OpName } | null {
+  if (f.kind === "awaitingB") return f;
+  if (f.kind === "awaitingNeg") return f.then ?? null;
+  return null;
+}
 
 export const OP_SYMBOL: Record<OpName, string> = {
   add: "+",
@@ -78,8 +88,12 @@ class AppState {
     equations: [],
     game: null,
     status: { level: "ok", message: "" },
+    canUndo: false,
+    canRedo: false,
   });
   mode = $state.raw<Mode>({ kind: "idle" });
+  /** Grupos abertos, de fora para dentro. */
+  frames = $state.raw<Frame[]>([]);
   /** Último erro de regra; vale até a próxima ação do usuário. */
   error = $state.raw<StatusDto | null>(null);
   tool = $state<Tool>("select");
@@ -98,13 +112,19 @@ class AppState {
   locked = $derived(this.animating || this.isolation !== null);
   topLevel = $derived(this.scene.cells.filter((c) => c.topLevel));
   /** Célula (ou balança) escolhida como A, se houver. */
-  picked = $derived(
-    this.mode.kind === "picked" || this.mode.kind === "awaitingB" || this.mode.kind === "awaitingEq"
-      ? this.mode.a
-      : this.mode.kind === "awaitingNeg"
-        ? (this.mode.then?.a ?? null)
-        : null,
-  );
+  picked = $derived.by(() => {
+    const m = this.mode;
+    if (m.kind === "picked" || m.kind === "awaitingEq") return m.a;
+    return this.#waiting?.a ?? null;
+  });
+  /** Operação que espera o B. */
+  chosenOp = $derived(this.#waiting?.op ?? null);
+  /** A e operação à espera: as do estado atual, ou as de fora de um grupo recém-aberto. */
+  get #waiting() {
+    const m = this.mode;
+    const outer = this.frames.at(-1);
+    return waiting(m) ?? (m.kind === "idle" && outer ? waiting(outer) : null);
+  }
   /** Balança cujo Conferir está à mão: a escolhida, ou a única coisa na cena (ESPEC-v2 §8). */
   checkTarget = $derived.by((): EquationDto | null => {
     if (this.locked) return null;
@@ -131,6 +151,7 @@ class AppState {
     }
     const m = this.mode;
     const value = (id: number) => this.cell(id)?.value ?? "?";
+    if (this.frames.length > 0) return { level: "info", message: this.framed(m, value) };
     switch (m.kind) {
       case "picked": {
         const eq = this.equation(m.a);
@@ -172,6 +193,30 @@ class AppState {
       }
     }
   });
+
+  /** Status com grupo aberto: `2 × (3 + 4 — ) fecha o grupo`. */
+  private framed(m: Mode, value: (id: number) => string) {
+    const outer = this.frames
+      .map((f) => {
+        const w = waiting(f);
+        const neg = f.kind === "awaitingNeg" ? "−(" : "";
+        return w ? `${value(w.a)} ${OP_SYMBOL[w.op]} ${neg}(` : `${neg}(`;
+      })
+      .join("");
+    const inner =
+      m.kind === "assembled"
+        ? `${this.cell(m.mother)?.label ?? ""} — ) fecha o grupo`
+        : m.kind === "picked"
+          ? `${value(m.a)} — escolha a operação ou )`
+          : m.kind === "awaitingB"
+            ? `${value(m.a)} ${OP_SYMBOL[m.op]} _`
+            : m.kind === "awaitingNeg"
+              ? m.then
+                ? `${value(m.then.a)} ${OP_SYMBOL[m.then.op]} (−_)`
+                : "−_"
+              : "_";
+    return outer + inner;
+  }
 
   get speed() {
     return this.#speed;

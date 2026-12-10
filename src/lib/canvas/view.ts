@@ -2,7 +2,7 @@ import { gsap } from "gsap";
 import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
 import type { CellDto, EquationDto, Module, OpenedDto, Script, Step } from "../types";
-import { Camera, type View } from "./camera";
+import { Camera, MIN_SCALE, type View } from "./camera";
 import { GlobArt, detailAt } from "./art";
 import { CellView, type Highlight } from "./cellView";
 import { EquationView } from "./equationView";
@@ -86,6 +86,8 @@ export class SceneView {
   private replaying: { reaction: Reaction; done: () => void } | null = null;
   /** Reações do `=` em curso, uma por lado numa balança (Esc pula para o fim). */
   private current: Reaction[] = [];
+  /** Esc numa conta com grupos: os níveis que faltam também vão direto ao resultado. */
+  skipping = false;
   private speed = 1;
   private stepping = false;
   /** Filho da célula aberta sob o último pointerdown. */
@@ -170,7 +172,10 @@ export class SceneView {
     setBigDots(module === "fractions");
     if (!this.art) return;
     this.art.letter = module === "mystery" ? "?" : "x";
-    for (const v of this.views.values()) v.destroy();
+    for (const v of this.views.values()) {
+      gsap.killTweensOf(v.container);
+      v.destroy();
+    }
     this.views.clear();
     this.sync();
   }
@@ -231,7 +236,9 @@ export class SceneView {
       if (r === lead) r.onWait = (at) => this.handlers.step(at);
     }
     try {
-      await Promise.all(this.current.map((r) => r.play()));
+      const done = Promise.all(this.current.map((r) => r.play()));
+      if (this.skipping) this.skipReaction();
+      await done;
     } finally {
       this.current = [];
       for (const { reaction, view } of started) {
@@ -247,8 +254,9 @@ export class SceneView {
     const v = this.views.get(id);
     if (v instanceof CellView) return v;
     for (const e of this.views.values()) {
-      const side = e instanceof EquationView ? e.side(id) : undefined;
-      if (side) return side;
+      // Lado de balança, ou grupo dentro de outra conta (ESPEC-v3 §2).
+      const inner = e instanceof EquationView ? e.side(id) : e.find(id);
+      if (inner) return inner;
     }
     return undefined;
   }
@@ -389,8 +397,9 @@ export class SceneView {
     reaction.onWait = (at) => this.handlers.step(at);
   }
 
-  /** Esc durante a reação do `=`: vai direto ao resultado. */
+  /** Esc durante a reação do `=`: vai direto ao resultado (e pula os níveis seguintes). */
   skipReaction() {
+    this.skipping = true;
     for (const r of this.current) r.skip();
   }
 
@@ -442,6 +451,27 @@ export class SceneView {
       if (this.isFree(p.x, p.y, cell.id)) return p;
     }
     return { x: x0, y: anchor.y };
+  }
+
+  /**
+   * Item que não cabe inteiro na vista (uma conta com grupos cresce): a câmera o centraliza e
+   * afasta o quanto precisar para caber (ESPEC-v3 §2).
+   */
+  reveal(id: number) {
+    const view = this.views.get(id);
+    const item = this.cells.find((c) => c.id === id) ?? this.equations.find((e) => e.id === id);
+    if (!view || !item || !this.camera || !this.app) return;
+    const { width, height } = this.app.screen;
+    const s = this.camera.scale;
+    const w = view.footprint;
+    const h = view.height + 2 * LABEL_SPACE;
+    const sx = this.world.x + item.x * s;
+    const sy = this.world.y + item.y * s;
+    const inside =
+      sx - (w * s) / 2 >= 0 && sx + (w * s) / 2 <= width && sy - (h * s) / 2 >= 0 && sy + (h * s) / 2 <= height;
+    if (inside) return;
+    const fit = Math.min(s, (width * 0.9) / w, (height * 0.9) / h);
+    this.camera.centerOn(item.x, item.y, Math.max(fit, MIN_SCALE));
   }
 
   /** Lugar livre mais próximo para a célula `id`; null se onde está não cobre nenhuma outra. */
@@ -537,6 +567,8 @@ export class SceneView {
     }
     for (const [id, view] of this.views) {
       if (!seen.has(id)) {
+        // Um deslize em curso (empurrão) não pode sobreviver à vista: o gsap travaria a cada quadro.
+        gsap.killTweensOf(view.container);
         view.destroy();
         this.views.delete(id);
       }

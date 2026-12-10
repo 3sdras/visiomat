@@ -274,7 +274,6 @@ fn integers_module_keeps_v1_rules() {
     assert_eq!(s.create_var(0.0, 0.0), Err(ops::ERR_MODULE.to_string()));
     let (a, b) = (num(&mut s, 2), num(&mut s, 3));
     let before = s.clone();
-    assert_eq!(s.assemble(a, Op::Pow, b), Err(ops::ERR_MODULE.to_string()));
     assert_eq!(s.assemble(a, Op::Subst, b), Err(ops::ERR_MODULE.to_string()));
     let m6 = num(&mut s, -6);
     assert_eq!(

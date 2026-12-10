@@ -47,7 +47,8 @@ pub struct Cell { pub value: Poly, /* demais campos como na v1 */ }
   ≥ 1 → "caixas demais para visualizar"; pontos ≤ 999, como na v1. Nos roteiros que criam itens (×, aⁿ, `[x = n]`),
   no máximo 999 itens vivos em qualquer passo → "valor grande demais para visualizar". Exemplo: `(x + 31)(x − 31)` dá
   erro porque nascem 32 × 32 cópias, embora `x² − 961` caiba. Soma e subtração seguem a v1, que só limita o resultado.
-- Fora dos módulos com caixas, `x`, potência e `[x = n]` dão erro "não disponível neste módulo".
+- Fora dos módulos com caixas, `x` e `[x = n]` dão erro "não disponível neste módulo". A potência também dava; desde o
+  M16 Inteiros a tem pelos botões `x²` e `x³` (ESPEC-v3 §3).
 
 ## 4. Operações no módulo Álgebra
 | Op | Regra | Erro |
@@ -304,4 +305,5 @@ Violação de regra continua sendo status de erro com a cena inalterada.
 
 ## 12. Preparado para depois da v2 (NÃO implementar)
 Mais variáveis e caixas mistas (`xy`); divisão por polinômio; fatoração guiada; equações de 2º grau; frações com
-caixas além de `½x`; mãe montada como operando; encadeamento com precedência; desfazer; salvar e abrir cena.
+caixas além de `½x`; encadeamento com precedência; salvar e abrir cena. (Mãe montada como operando e desfazer
+entraram no M16: ESPEC-v3.)

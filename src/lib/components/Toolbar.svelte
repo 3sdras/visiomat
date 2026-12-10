@@ -32,11 +32,15 @@
   const pieces = Array.from({ length: 12 }, (_, i) => i + 1);
 
   const kind = $derived(app.mode.kind);
-  const chosenOp = $derived(
-    app.mode.kind === "awaitingB" ? app.mode.op : app.mode.kind === "awaitingNeg" ? (app.mode.then?.op ?? null) : null,
-  );
   /** Uma célula (não uma balança) escolhida: pode virar o lado esquerdo de uma balança. */
   const pickedCell = $derived(app.mode.kind === "picked" && !app.equation(app.mode.a));
+  const groups = $derived(app.frames.length > 0);
+  /** `=` também fecha grupos abertos e avalia um grupo escolhido sozinho (ESPEC-v3 §2). */
+  const canEqual = $derived(
+    kind === "assembled" ||
+      groups ||
+      (app.mode.kind === "picked" && app.cell(app.mode.a)?.kind === "assembled"),
+  );
 </script>
 
 <nav class="toolbar">
@@ -52,37 +56,67 @@
     {/each}
   </div>
 
-  <div class="tools">
+  <div class="icons">
     <button
-      class="tool"
       class:active={app.tool === "select"}
       title="Selecionar e arrastar (V)"
+      aria-label="Selecionar"
       onclick={() => (app.tool = "select")}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M5 3l14 8-6 1.5L10 19z" />
       </svg>
-      Selecionar
     </button>
     <button
-      class="tool"
       class:active={app.tool === "zoom"}
       title="Zoom: clique aproxima, Alt+clique afasta (Z)"
+      aria-label="Zoom"
       onclick={() => (app.tool = "zoom")}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="10" cy="10" r="6" />
         <path d="M14.5 14.5L20 20" />
       </svg>
-      Zoom
     </button>
-    <button class="tool" title="Voltar a câmera ao início" onclick={() => view.resetCamera()}>
+    <button title="Centralizar: voltar a câmera ao início" aria-label="Centralizar" onclick={() => view.resetCamera()}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="7" />
         <circle cx="12" cy="12" r="1.5" />
         <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
       </svg>
-      Centralizar
+    </button>
+  </div>
+  <!-- Histórico de 10 passos por módulo (ESPEC-v3 §4). -->
+  <div class="icons">
+    <button
+      title="Apagar tudo (Desfazer traz de volta)"
+      aria-label="Apagar tudo"
+      disabled={app.locked}
+      onclick={() => assembly.clearAll()}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+      </svg>
+    </button>
+    <button
+      title="Desfazer (⌘Z)"
+      aria-label="Desfazer"
+      disabled={app.locked || !app.scene.canUndo}
+      onclick={() => assembly.undo()}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-4" />
+      </svg>
+    </button>
+    <button
+      title="Refazer (⇧⌘Z)"
+      aria-label="Refazer"
+      disabled={app.locked || !app.scene.canRedo}
+      onclick={() => assembly.redo()}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h4" />
+      </svg>
     </button>
   </div>
 
@@ -126,7 +160,7 @@
     {#each algebra ? [...ops, ...algebraOps] : ops as { op, title, label } (op)}
       <button
         {title}
-        class:active={chosenOp === op}
+        class:active={app.chosenOp === op}
         class:word={label !== undefined}
         disabled={app.locked || (kind !== "picked" && kind !== "awaitingB")}
         onclick={() => assembly.op(op)}>{label ?? OP_SYMBOL[op]}</button
@@ -138,9 +172,7 @@
       disabled={app.locked || (kind !== "idle" && kind !== "awaitingNeg" && kind !== "awaitingB")}
       onclick={() => assembly.neg()}>±</button
     >
-    <button title="Igual" disabled={app.locked || kind !== "assembled"} onclick={() => assembly.equals()}
-      >=</button
-    >
+    <button title="Igual" disabled={app.locked || !canEqual} onclick={() => assembly.equals()}>=</button>
     {#if algebra}
       <button
         class="word"
@@ -151,6 +183,34 @@
       >
     {/if}
   </div>
+  {#if !fractions}
+    <!-- Grupos e potências (ESPEC-v3 §2 e §3): colchetes e chaves vêm sozinhos, pela profundidade. -->
+    <div class="extra">
+      <button
+        title="Abre um grupo ( — por fora dele, [ ] e depois {'{ }'}"
+        class:active={groups}
+        disabled={app.locked || (kind !== "idle" && kind !== "awaitingB" && kind !== "awaitingNeg")}
+        onclick={() => assembly.open()}>(</button
+      >
+      <button
+        title="Fecha o grupo )"
+        disabled={app.locked || !groups || (kind !== "picked" && kind !== "assembled")}
+        onclick={() => assembly.close()}>)</button
+      >
+      <button
+        class="word"
+        title="Ao quadrado"
+        disabled={app.locked || kind !== "picked"}
+        onclick={() => assembly.power(2)}>x²</button
+      >
+      <button
+        class="word"
+        title="Ao cubo"
+        disabled={app.locked || kind !== "picked"}
+        onclick={() => assembly.power(3)}>x³</button
+      >
+    </div>
+  {/if}
   {#if fractions}
     <div class="pieceOps">
       <button
@@ -208,18 +268,17 @@
   button:not(:disabled):hover {
     background: var(--control-hover);
   }
-  .tools {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+  /* Ferramentas e histórico: três ícones por linha. */
+  .icons {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
   }
-  .tool {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 10px;
-    font-size: 14px;
+  .icons button {
+    display: grid;
+    place-items: center;
+    height: 34px;
+    padding: 0;
   }
   svg {
     width: 20px;
@@ -301,6 +360,19 @@
   }
   .ops button.word {
     font-size: 15px;
+  }
+  .extra {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+  .extra button {
+    height: 38px;
+    padding: 0;
+    font-size: 22px;
+  }
+  .extra button.word {
+    font-size: 16px;
   }
   hr {
     width: 100%;

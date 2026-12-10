@@ -82,6 +82,13 @@ impl Scene {
         &self.game
     }
 
+    /// Apagar tudo na Caixa-mistério (ESPEC-v3 §4): a cena volta ao começo da rodada; o placar fica.
+    pub fn restart(&mut self, start: &Scene) {
+        let game = self.game.clone();
+        *self = start.clone();
+        self.game = game;
+    }
+
     /// Semente do sorteio (o app usa o relógio; os testes, a fixa).
     pub fn seed(&mut self, seed: u64) {
         self.game.rng = seed.max(1);

@@ -43,6 +43,17 @@ export const guess = (value: number) => invoke<GuessDto>("guess", { value });
 
 export const assembleNeg = (a: number) => invoke<SceneDto>("assemble_neg", { a });
 
+/** `)` (ESPEC-v3 §2): a mãe montada vira um grupo, operando de outra conta. */
+export const group = (mother: number) => invoke<SceneDto>("group", { mother });
+
+/** Botões ² e ³ (ESPEC-v3 §3). */
+export const assemblePower = (a: number, n: number) => invoke<SceneDto>("assemble_power", { a, n });
+
+/** Histórico de 10 passos por módulo e Apagar tudo (ESPEC-v3 §4). */
+export const undo = () => invoke<SceneDto>("undo");
+export const redo = () => invoke<SceneDto>("redo");
+export const clear = () => invoke<SceneDto>("clear");
+
 export const cancelAssembly = (mother: number) =>
   invoke<SceneDto>("cancel_assembly", { mother });
 

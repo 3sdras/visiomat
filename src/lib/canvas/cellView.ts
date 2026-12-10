@@ -120,6 +120,15 @@ export class CellView {
     };
   }
 
+  /** Vista de `id` dentro desta mãe, em qualquer nível (grupos aninhados). */
+  find(id: number): CellView | undefined {
+    for (const [cid, v] of this.childViews) {
+      const hit = cid === id ? v : v.find(id);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
   /** Retrato de uma célula solta ou compacta como "mãe" de si mesma (lupa, Juntar). */
   soloSnapshot(id: number): MotherSnapshot {
     const globs = new Map<number, Slot>();

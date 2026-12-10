@@ -148,6 +148,7 @@ pub struct StatusDto {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SceneDto {
     pub module: ModuleDto,
     pub cells: Vec<CellDto>,
@@ -155,6 +156,9 @@ pub struct SceneDto {
     /// Só no módulo Caixa-mistério.
     pub game: Option<GameDto>,
     pub status: StatusDto,
+    /// Histórico do módulo (ESPEC-v3 §4); preenchido pelos comandos.
+    pub can_undo: bool,
+    pub can_redo: bool,
 }
 
 /// Placar da Caixa-mistério; `secret` só depois do acerto.
@@ -272,7 +276,11 @@ impl CellDto {
             .collect();
         CellDto {
             id: cell.id.0,
-            value: cell.value.to_string(),
+            // Montada: o valor só aparece depois do `=` (o Rust guarda o previsto).
+            value: match cell.state {
+                CellState::Assembled { .. } => cell.label(),
+                _ => cell.value.to_string(),
+            },
             label: cell.label(),
             globs,
             x: cell.x,
@@ -301,6 +309,8 @@ impl SceneDto {
             equations,
             game: None,
             status,
+            can_undo: false,
+            can_redo: false,
         };
         if scene.module() == Module::Mystery {
             dto.game = Some(scene.game().into());
@@ -327,6 +337,9 @@ impl SceneDto {
 pub struct EvalDto {
     pub scene: SceneDto,
     pub reactions: Vec<ReactionDto>,
+    /// Grupos (ESPEC-v3 §2): a cena antes de cada reação, que tocam uma depois da outra;
+    /// vazio quando tocam juntas (os lados de uma balança) ou é uma só.
+    pub stages: Vec<SceneDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

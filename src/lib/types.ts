@@ -42,6 +42,9 @@ export interface SceneDto {
   /** Só no módulo Caixa-mistério. */
   game: GameDto | null;
   status: StatusDto;
+  /** Histórico do módulo (ESPEC-v3 §4). */
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /** Placar da Caixa-mistério (ESPEC-v2 §9); `secret` só depois do acerto. */
@@ -103,6 +106,8 @@ export type Script = Step[][];
 export interface EvalDto {
   scene: SceneDto;
   reactions: { mother: number; script: Script }[];
+  /** Grupos (ESPEC-v3 §2): a cena antes de cada reação, tocadas uma depois da outra; vazio quando tocam juntas. */
+  stages: SceneDto[];
 }
 
 /** x conhecido (célula reaberta de uma substituição): `count` itens em cada caixa, sinal trocado se `flip`. */

@@ -261,7 +261,7 @@ impl Scene {
         let (ca, cb) = (&self.cells[&a], &self.cells[&b]);
         let expr = compose(Some(op), ca, Some(cb));
         let (x, y) = (ca.x, ca.y);
-        self.insert_mother(Some(op), vec![a, b], expr, x, y)
+        self.insert_mother(Some(op), vec![a, b], expr, Poly::default(), x, y)
     }
 
     /// Cópia com id e glóbulos novos; a história vai junto.

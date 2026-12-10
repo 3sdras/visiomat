@@ -2,6 +2,8 @@
 
 #[cfg(test)]
 mod algebra_tests;
+#[cfg(test)]
+mod group_tests;
 pub mod cell;
 pub mod expr;
 pub mod ops;

@@ -29,7 +29,7 @@ export class Assembly {
   }
 
   private async enter(module: Module) {
-    app.mode = { kind: "idle" };
+    this.reset();
     const scene = await app.run(api.setModule(module));
     const mother = scene?.cells.find((c) => c.topLevel && c.kind === "assembled");
     app.mode = mother ? { kind: "assembled", mother: mother.id } : { kind: "idle" };
@@ -43,7 +43,7 @@ export class Assembly {
   }
 
   private async challenge(level: number) {
-    app.mode = { kind: "idle" };
+    this.reset();
     const c = this.view.center();
     await app.run(api.newChallenge(level, c.x, c.y));
   }
@@ -53,7 +53,7 @@ export class Assembly {
     this.act(async () => {
       const eq = app.scene.game?.active ? app.scene.equations[0]?.id : undefined;
       if (eq === undefined) return;
-      app.mode = { kind: "idle" };
+      this.reset();
       let r;
       try {
         r = await api.guess(value);
@@ -149,9 +149,96 @@ export class Assembly {
 
   equals() {
     this.act(async () => {
+      // Grupos abertos se fecham antes do `=`.
+      while (app.frames.length > 0) if (!(await this.closeFrame())) return;
       const m = app.mode;
       if (m.kind === "assembled") await this.evaluate(m.mother);
+      // Um grupo sozinho: `(3 + 4) =`.
+      else if (m.kind === "picked" && app.cell(m.a)?.kind === "assembled") {
+        app.mode = { kind: "assembled", mother: m.a };
+        await this.evaluate(m.a);
+      }
     });
+  }
+
+  /** `(` (ESPEC-v3 §2): guarda o estado de fora; a conta do grupo começa do zero. */
+  open() {
+    this.act(async () => {
+      const m = app.mode;
+      if (app.scene.module === "fractions") return;
+      if (m.kind !== "idle" && m.kind !== "awaitingB" && m.kind !== "awaitingNeg") return;
+      app.frames = [...app.frames, m];
+      app.mode = { kind: "idle" };
+    });
+  }
+
+  /** `)`: a conta montada vira um grupo (um valor sozinho entra como está) e o estado de fora o recebe. */
+  close() {
+    this.act(async () => {
+      await this.closeFrame();
+    });
+  }
+
+  /** Fecha o grupo mais de dentro; diz se deu certo. */
+  private async closeFrame(): Promise<boolean> {
+    const outer = app.frames.at(-1);
+    const m = app.mode;
+    if (!outer) return false;
+    let inner: number;
+    if (m.kind === "assembled" && !app.equation(m.mother)) {
+      const scene = await app.run(api.group(m.mother));
+      if (!ok(scene)) {
+        this.view.shake([m.mother]);
+        return false;
+      }
+      inner = m.mother;
+    } else if (m.kind === "picked" && !app.equation(m.a)) inner = m.a;
+    else return false;
+    app.frames = app.frames.slice(0, -1);
+    if (outer.kind === "idle") {
+      app.mode = { kind: "picked", a: inner };
+      return true;
+    }
+    if (outer.kind === "awaitingB") await this.assemble(outer.a, outer.op, inner);
+    else {
+      app.mode = outer;
+      await this.assembleNeg(inner);
+    }
+    return app.mode.kind === "assembled";
+  }
+
+  /** `x²`, `x³` (ESPEC-v3 §3): a potência da escolhida fica montada. */
+  power(n: number) {
+    this.act(async () => {
+      const m = app.mode;
+      if (m.kind !== "picked") return;
+      await this.settle(await app.run(api.assemblePower(m.a, n)), [m.a]);
+    });
+  }
+
+  /** Histórico (ESPEC-v3 §4): a montagem em curso se perde. */
+  undo() {
+    this.history(api.undo);
+  }
+
+  redo() {
+    this.history(api.redo);
+  }
+
+  clearAll() {
+    this.history(api.clear);
+  }
+
+  private history(request: () => Promise<SceneDto>) {
+    this.act(async () => {
+      this.reset();
+      await app.run(request());
+    });
+  }
+
+  private reset() {
+    app.mode = { kind: "idle" };
+    app.frames = [];
   }
 
   /** `=`: avalia a mãe (ou os dois lados da balança) e anima as reações juntas. */
@@ -163,9 +250,14 @@ export class Assembly {
    * Anima as reações da resposta e publica a cena final. `keepPicked`: uma balança continua
    * escolhida para a próxima operação.
    */
-  private async play(mother: number, request: Promise<Pick<EvalDto, "scene" | "reactions">>, keepPicked: boolean) {
+  private async play(
+    mother: number,
+    request: Promise<Pick<EvalDto, "scene" | "reactions"> & { stages?: SceneDto[] }>,
+    keepPicked: boolean,
+  ) {
     const before = app.scene.cells;
     this.view.freeze();
+    this.view.skipping = false;
     app.animating = true;
     try {
       // A cena final só é publicada depois da reação, para o painel não adiantar o resultado.
@@ -182,12 +274,23 @@ export class Assembly {
         const p = this.view.besidePoint(quotient, rest);
         final = await api.moveCell(rest.id, p.x, p.y);
       }
-      await this.view.playReactions(r.reactions, before, final.cells);
+      const stages = r.stages ?? [];
+      if (stages.length > 1) {
+        // Grupos (ESPEC-v3 §2): um nível por vez, de dentro para fora, cada um sobre a cena de antes dele.
+        for (const [i, reaction] of r.reactions.entries()) {
+          if (i > 0) {
+            await app.run(Promise.resolve(stages[i]));
+            await tick();
+            this.view.freeze();
+          }
+          await this.view.playReactions([reaction], stages[i].cells, (stages[i + 1] ?? final).cells);
+        }
+      } else await this.view.playReactions(r.reactions, before, final.cells);
       // A balança continua escolhida: dá para seguir com a próxima operação.
       app.mode = keepPicked && app.equation(mother) ? { kind: "picked", a: mother } : { kind: "idle" };
       await app.run(Promise.resolve(final));
     } catch (e) {
-      app.mode = { kind: "idle" };
+      this.reset();
       await app.run(Promise.reject(e));
     } finally {
       this.view.unfreeze();
@@ -196,12 +299,15 @@ export class Assembly {
   }
 
 
-  /** Esc ou clique no fundo: desfaz o que houver antes do `=`. */
+  /** Esc ou clique no fundo: desfaz o que houver antes do `=`; num grupo aberto, só o grupo. */
   cancel() {
     this.act(async () => {
       const m = app.mode;
-      app.mode = { kind: "idle" };
+      app.mode = app.frames.at(-1) ?? { kind: "idle" };
+      app.frames = app.frames.slice(0, -1);
       if (m.kind === "assembled") await app.run(api.cancelAssembly(m.mother));
+      // Um grupo escolhido também se desfaz.
+      else if (m.kind === "picked" && app.cell(m.a)?.kind === "assembled") await app.run(api.cancelAssembly(m.a));
     });
   }
 
@@ -282,11 +388,15 @@ export class Assembly {
     const m = app.mode;
     const then = m.kind === "awaitingNeg" ? m.then : undefined;
     await this.settle(await app.run(api.assembleNeg(a)), [a]);
-    // ± no meio da conta (`2 × ± 3`): o oposto se resolve na hora e entra como B da conta.
+    // ± no meio da conta (`2 × ± 3`): o oposto montado entra como B; o `=` anima os dois níveis.
     const neg = app.mode;
     if (!then || neg.kind !== "assembled") return;
-    await this.evaluate(neg.mother);
-    if (app.cell(neg.mother)?.topLevel) await this.assemble(then.a, then.op, neg.mother);
+    // Frações: lá uma conta montada não é operando, então o oposto se resolve na hora.
+    if (app.scene.module === "fractions") {
+      await this.evaluate(neg.mother);
+      if (!app.cell(neg.mother)?.topLevel) return;
+    }
+    await this.assemble(then.a, then.op, neg.mother);
   }
 
   /** A e B viram uma balança, que já fica escolhida para a próxima operação. */
@@ -324,6 +434,8 @@ export class Assembly {
     await tick();
     const p = this.view.freeSpot(id);
     if (p) await app.run(api.moveCell(id, p.x, p.y));
+    await tick();
+    this.view.reveal(id);
   }
 
   /** Ação do usuário: ignorada durante a reação; senão limpa o erro anterior e roda em fila. */

@@ -34,6 +34,8 @@ const ERR_NOT_ASSEMBLED: &str = "essa célula não está montada";
 const ERR_NOT_TOP: &str = "só itens de nível superior podem ser movidos ou apagados";
 const ERR_NO_HISTORY: &str = "essa célula não tem história";
 const ERR_BAD_PATH: &str = "caminho inválido";
+pub const ERR_GROUP_DEPTH: &str = "no máximo três níveis: ( ), [ ] e { }";
+pub const ERR_GROUP_REMAINDER: &str = "dentro de parênteses a divisão tem que ser exata";
 
 /// Célula aberta (ESPEC §5): a mãe como estava montada, os filhos e o roteiro da reação.
 #[derive(Clone, Debug, PartialEq)]
@@ -248,32 +250,93 @@ impl Scene {
         if a == b {
             return Err(ERR_SAME_CELL.into());
         }
-        let (ca, cb) = (self.operand(a)?, self.operand(b)?);
+        let (ca, cb) = (self.term(a)?, self.term(b)?);
         self.check_pieces(op, ca, cb)?;
-        ops::compute(self.module, op, &ca.value, &cb.value)?;
+        // O valor previsto fica guardado na mãe: um grupo é conferido ao fechar (ESPEC-v3 §2).
+        let value = ops::compute(self.module, op, &ca.value, &cb.value)?.value;
         let expr = compose(Some(op), ca, Some(cb));
         let (x, y) = (ca.x, ca.y);
-        Ok(self.insert_mother(Some(op), vec![a, b], expr, x, y))
+        Ok(self.insert_mother(Some(op), vec![a, b], expr, value, x, y))
+    }
+
+    /// `a²`, `a³` (ESPEC-v3 §3): o expoente nasce como célula e a potência fica montada.
+    pub fn assemble_power(&mut self, a: CellId, n: i64) -> Result<CellId, String> {
+        if self.equations.contains_key(&a) {
+            return Err(equation::ERR_EQ_OP.into());
+        }
+        let (x, y) = {
+            let ca = self.term(a)?;
+            (ca.x, ca.y)
+        };
+        let saved = self.clone();
+        let exp = self.create_cell(n, x, y)?;
+        self.assemble(a, Op::Pow, exp).inspect_err(|_| *self = saved)
+    }
+
+    /// `)`: a mãe montada vira um grupo, operando de outra conta (ESPEC-v3 §2).
+    pub fn group(&mut self, mother: CellId) -> Result<(), String> {
+        if self.module == Module::Fractions {
+            return Err(ops::ERR_MODULE.into());
+        }
+        self.require_top_level(mother)?;
+        let (op, children) = self.assembled(mother)?;
+        let cell = &self.cells[&mother];
+        if matches!(cell.expr, Expr::Group(_)) {
+            return Ok(());
+        }
+        if cell.expr.groups() >= 3 {
+            return Err(ERR_GROUP_DEPTH.into());
+        }
+        if let (Some(Op::Div), [a, b]) = (op, &children[..]) {
+            let (a, b) = (&self.cells[a].value, &self.cells[b].value);
+            if ops::compute(self.module, Op::Div, a, b)?.remainder.is_some() {
+                return Err(ERR_GROUP_REMAINDER.into());
+            }
+        }
+        let cell = self.cells.get_mut(&mother).expect("mãe verificada acima");
+        cell.expr = Expr::Group(Box::new(cell.expr.clone()));
+        Ok(())
     }
 
     pub fn assemble_neg(&mut self, a: CellId) -> Result<CellId, String> {
         if self.equations.contains_key(&a) {
             return Err(equation::ERR_EQ_OP.into());
         }
-        let ca = self.operand(a)?;
+        let ca = self.term(a)?;
         let expr = compose(None, ca, None);
+        let value = ca.value.neg();
         let (x, y) = (ca.x, ca.y);
-        Ok(self.insert_mother(None, vec![a], expr, x, y))
+        Ok(self.insert_mother(None, vec![a], expr, value, x, y))
     }
 
-    /// Desfaz a mãe; os filhos voltam a ser itens de nível superior.
+    /// Desfaz a mãe e os grupos dentro dela; as células voltam a ser itens de nível superior.
     pub fn cancel_assembly(&mut self, mother: CellId) -> Result<(), String> {
         if self.equations.contains_key(&mother) {
             return self.cancel_sides(mother);
         }
         self.assembled(mother)?;
-        self.cells.remove(&mother);
+        self.dissolve(mother);
         Ok(())
+    }
+
+    fn dissolve(&mut self, id: CellId) {
+        if let Ok((_, children)) = self.assembled(id) {
+            self.cells.remove(&id);
+            for c in children {
+                self.dissolve(c);
+            }
+        }
+    }
+
+    /// Sem contas montadas: um ponto de parada do histórico (ESPEC-v3 §4).
+    pub fn settled(&self) -> bool {
+        !self.cells.values().any(|c| matches!(c.state, CellState::Assembled { .. }))
+    }
+
+    /// Apagar tudo (ESPEC-v3 §4): some tudo o que está na cena.
+    pub fn clear(&mut self) {
+        let top = self.top_level();
+        self.delete_cells(&top).expect("itens de nível superior");
     }
 
     /// Abre uma célula compacta sem alterar a cena. `path` começa num item de nível superior
@@ -329,6 +392,31 @@ impl Scene {
             script: history.script.clone(),
             known,
         })
+    }
+
+    /// `=` (ESPEC-v3 §2): avalia os grupos de dentro para fora e a mãe por último; tudo ou nada.
+    /// Devolve, por nível, a mãe avaliada, o roteiro e a cena de antes dele.
+    pub fn evaluate_nested(&mut self, mother: CellId) -> Result<Vec<(CellId, Script, Scene)>, String> {
+        self.assembled(mother)?;
+        let mut work = self.clone();
+        let mut levels = vec![];
+        for m in self.inside_out(mother) {
+            let before = work.clone();
+            let script = work.evaluate(m)?;
+            levels.push((m, script, before));
+        }
+        *self = work;
+        Ok(levels)
+    }
+
+    /// Mães montadas da árvore de `id`, de dentro para fora.
+    fn inside_out(&self, id: CellId) -> Vec<CellId> {
+        let Ok((_, children)) = self.assembled(id) else {
+            return vec![];
+        };
+        let mut out: Vec<CellId> = children.iter().flat_map(|c| self.inside_out(*c)).collect();
+        out.push(id);
+        out
     }
 
     /// Avalia a mãe montada: ela vira compacta com o resultado e a história; os filhos saem
@@ -428,6 +516,23 @@ impl Scene {
         }
     }
 
+    /// Operando de uma conta: como `operand`, e também um grupo ou um oposto montados
+    /// (ESPEC-v3 §2); fora do módulo Frações.
+    fn term(&self, id: CellId) -> Result<&Cell, String> {
+        let Some(cell) = self.cells.get(&id) else {
+            return self.operand(id);
+        };
+        let CellState::Assembled { op, .. } = cell.state else {
+            return self.operand(id);
+        };
+        let nested = matches!(cell.expr, Expr::Group(_)) || op.is_none();
+        if nested && self.module != Module::Fractions && self.top_level().contains(&id) {
+            Ok(cell)
+        } else {
+            Err(ERR_NOT_OPERAND.into())
+        }
+    }
+
     fn assembled(&self, id: CellId) -> Result<(Option<Op>, Vec<CellId>), String> {
         match self.cells.get(&id).map(|c| &c.state) {
             None => Err(ERR_NO_CELL.into()),
@@ -441,6 +546,7 @@ impl Scene {
         op: Option<Op>,
         children: Vec<CellId>,
         expr: Expr,
+        value: Poly,
         x: f64,
         y: f64,
     ) -> CellId {
@@ -448,7 +554,7 @@ impl Scene {
         let state = CellState::Assembled { op, children };
         let cell = Cell {
             id,
-            value: Poly::default(),
+            value,
             expr,
             globs: vec![],
             x,
