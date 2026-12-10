@@ -16,7 +16,7 @@ As seções 1–10 valem para os marcos M7–M15, no nível de detalhe da v1.
 
 ## 2. Módulos
 Seletor no topo da barra lateral: um botão por módulo (Inteiros, Álgebra, Mistério, Frações).
-No Álgebra, os botões de operação ficam mais baixos e três por linha, para `xⁿ`, `x =` e `⚖ =` caberem sem rolar. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
+A barra lateral cabe em 1280×800 sem rolar em todos os módulos: botões de operação três por linha, peças quatro por linha; velocidade e Passo a passo ficam na barra de status, à direita. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
 (tudo em memória, sem salvar em disco). O último módulo usado fica guardado entre sessões.
 
 | Módulo | O que oferece | Marcos |

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Assembly } from "$lib/assembly";
   import type { SceneView } from "$lib/canvas/view";
-  import { OP_SYMBOL, app, type Speed } from "$lib/state.svelte";
+  import { OP_SYMBOL, app } from "$lib/state.svelte";
   import type { Module, OpName } from "$lib/types";
 
   let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
@@ -30,12 +30,6 @@
   const PIECE_LABEL = ["", "1", "½", "⅓", "¼", "⅕", "⅙", "⅐", "⅛", "⅑", "⅒", "1/11", "1/12"];
   const PIECE_NAME = ["", "inteiro", "meio", "terço", "quarto", "quinto", "sexto", "sétimo", "oitavo", "nono", "décimo", "onze avos", "doze avos"];
   const pieces = Array.from({ length: 12 }, (_, i) => i + 1);
-
-  const speeds: { speed: Speed; label: string; title: string }[] = [
-    { speed: 1, label: "1×", title: "Normal" },
-    { speed: 0.5, label: "0,5×", title: "Devagar" },
-    { speed: 0.2, label: "0,2×", title: "Bem devagar" },
-  ];
 
   const kind = $derived(app.mode.kind);
   const chosenOp = $derived(app.mode.kind === "awaitingB" ? app.mode.op : null);
@@ -126,7 +120,7 @@
 
   <hr />
 
-  <div class="ops" class:compact={algebra}>
+  <div class="ops">
     {#each algebra ? [...ops, ...algebraOps] : ops as { op, title, label } (op)}
       <button
         {title}
@@ -175,34 +169,13 @@
       >
     </div>
   {/if}
-
-  <hr />
-
-  <h2>Velocidade</h2>
-  <div class="speeds">
-    {#each speeds as { speed, label, title } (speed)}
-      <button
-        title="{title} ({label})"
-        class:active={app.speed === speed}
-        aria-pressed={app.speed === speed}
-        onclick={() => (app.speed = speed)}>{label}</button
-      >
-    {/each}
-  </div>
-  <button
-    class="stepping"
-    class:active={app.stepping}
-    aria-pressed={app.stepping}
-    title="Parar entre as fases da animação (Espaço avança)"
-    onclick={() => (app.stepping = !app.stepping)}>Passo a passo</button
-  >
 </nav>
 
 <style>
   .toolbar {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
     padding: 12px 10px;
     overflow-y: auto;
     /* A barra tem 150px: a rolagem não pode comer a largura dos botões. */
@@ -279,15 +252,16 @@
   .key.var {
     font-style: italic;
   }
+  /* Quatro por linha: no Frações a barra precisa caber em 1280×800 sem rolar. */
   .pieces {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
   }
   .pieces button {
-    height: 28px;
+    height: 26px;
     padding: 0;
-    font-size: 14px;
+    font-size: 13px;
   }
   .pieceOps {
     display: grid;
@@ -295,7 +269,7 @@
     gap: 6px;
   }
   .pieceOps button {
-    height: 36px;
+    height: 34px;
     font-size: 14px;
   }
   .pieceOps .wide {
@@ -306,44 +280,25 @@
     grid-template-columns: repeat(2, 1fr);
     gap: 6px;
   }
+  /* Sem padding: numa janela baixa a barra de rolagem estreita a barra e não pode cortar o nome. */
   .modules button {
     height: 32px;
+    padding: 0;
     font-size: 13px;
   }
+  /* Três por linha em todos os módulos, para a barra caber em 1280×800 sem rolar. */
   .ops {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 6px;
-  }
-  .ops button {
-    height: 48px;
-    font-size: 26px;
-  }
-  .ops button.word {
-    font-size: 20px;
-  }
-  /* Álgebra: três operações a mais (xⁿ, x =, ⚖ =); três por linha, mais baixas, para caber sem rolar. */
-  .ops.compact {
     grid-template-columns: repeat(3, 1fr);
     gap: 5px;
   }
-  .ops.compact button {
+  .ops button {
     height: 38px;
     padding: 0;
     font-size: 22px;
   }
-  .ops.compact button.word {
+  .ops button.word {
     font-size: 15px;
-  }
-  .speeds {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-  }
-  .speeds button,
-  .stepping {
-    height: 36px;
-    font-size: 14px;
   }
   hr {
     width: 100%;

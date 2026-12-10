@@ -1,18 +1,41 @@
 <script lang="ts">
   import type { Assembly } from "$lib/assembly";
-  import { app } from "$lib/state.svelte";
+  import { app, type Speed } from "$lib/state.svelte";
 
   let { assembly }: { assembly: Assembly } = $props();
 
   const status = $derived(app.status);
+
+  const speeds: { speed: Speed; label: string; title: string }[] = [
+    { speed: 1, label: "1×", title: "Normal" },
+    { speed: 0.5, label: "0,5×", title: "Devagar" },
+    { speed: 0.2, label: "0,2×", title: "Bem devagar" },
+  ];
 </script>
 
 <footer class="status {status.level}">
   <span class="dot"></span>
-  <span>{status.message || "Pronto"}</span>
+  <span class="message">{status.message || "Pronto"}</span>
   {#if app.checkTarget && !app.error}
     <button title="Substituir x nos lados originais da balança" onclick={() => assembly.check()}>Conferir</button>
   {/if}
+  <div class="speed" role="group" aria-label="Velocidade">
+    <span class="label">Velocidade</span>
+    {#each speeds as { speed, label, title } (speed)}
+      <button
+        title="{title} ({label})"
+        class:active={app.speed === speed}
+        aria-pressed={app.speed === speed}
+        onclick={() => (app.speed = speed)}>{label}</button
+      >
+    {/each}
+    <button
+      class:active={app.stepping}
+      aria-pressed={app.stepping}
+      title="Parar entre as fases da animação (Espaço avança)"
+      onclick={() => (app.stepping = !app.stepping)}>Passo a passo</button
+    >
+  </div>
 </footer>
 
 <style>
@@ -40,6 +63,35 @@
   }
   button:hover {
     background: var(--control-hover);
+  }
+  .message {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Velocidade e Passo a passo moram aqui, à direita, para a barra lateral caber em 1280×800. */
+  .speed {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex: none;
+  }
+  .speed .label {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .speed button {
+    border-color: var(--line);
+    color: var(--text);
+  }
+  .speed button.active {
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .dot {
     width: 10px;
