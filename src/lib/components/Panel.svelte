@@ -17,8 +17,15 @@
   }
 </script>
 
-<aside class="panel">
-  {#if game}
+<aside class="panel" class:closed={!app.panelOpen}>
+  <button
+    class="toggle"
+    title={app.panelOpen ? "Recolher o painel" : "Abrir o painel"}
+    aria-expanded={app.panelOpen}
+    onclick={() => (app.panelOpen = !app.panelOpen)}>{app.panelOpen ? "›" : "‹"}</button
+  >
+  <!-- Recolhido: só a faixa com o botão de abrir. -->
+  {#if app.panelOpen && game}
     <section class="game">
       <h2>Caixa-mistério</h2>
       <div class="levels" role="group" aria-label="Nível">
@@ -47,48 +54,74 @@
       >
     </section>
   {/if}
-  <h2>Na cena</h2>
-  {#if app.topLevel.length === 0 && app.scene.equations.length === 0}
-    <p class="empty">Nenhuma célula. Use o teclado numérico à esquerda.</p>
+  {#if app.panelOpen}
+    <h2>Na cena</h2>
+    {#if app.topLevel.length === 0 && app.scene.equations.length === 0}
+      <p class="empty">Nenhuma célula. Use o teclado numérico à esquerda.</p>
+    {/if}
+    <ul>
+      {#each app.topLevel as cell (cell.id)}
+        <li>
+          <button
+            class:selected={cell.id === app.picked}
+            title="Centralizar"
+            onclick={() => view.centerOn(cell.x, cell.y)}
+          >
+            <span class="label">{cell.label}</span>
+            {#if cell.identity}
+              <span class="identity">{cell.identity}</span>
+            {/if}
+          </button>
+        </li>
+      {/each}
+      {#each app.scene.equations as eq (eq.id)}
+        <li>
+          <button
+            class:selected={eq.id === app.picked}
+            title="Centralizar"
+            onclick={() => view.centerOn(eq.x, eq.y)}
+          >
+            <span class="label">⚖ {eq.label}</span>
+            {#if eq.verdict}
+              <span class="identity">{eq.verdict.message}</span>
+            {/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
   {/if}
-  <ul>
-    {#each app.topLevel as cell (cell.id)}
-      <li>
-        <button
-          class:selected={cell.id === app.picked}
-          title="Centralizar"
-          onclick={() => view.centerOn(cell.x, cell.y)}
-        >
-          <span class="label">{cell.label}</span>
-          {#if cell.identity}
-            <span class="identity">{cell.identity}</span>
-          {/if}
-        </button>
-      </li>
-    {/each}
-    {#each app.scene.equations as eq (eq.id)}
-      <li>
-        <button
-          class:selected={eq.id === app.picked}
-          title="Centralizar"
-          onclick={() => view.centerOn(eq.x, eq.y)}
-        >
-          <span class="label">⚖ {eq.label}</span>
-          {#if eq.verdict}
-            <span class="identity">{eq.verdict.message}</span>
-          {/if}
-        </button>
-      </li>
-    {/each}
-  </ul>
 </aside>
 
 <style>
   .panel {
+    position: relative;
+    width: 260px;
+    box-sizing: border-box;
     overflow-y: auto;
     padding: 12px;
     background: var(--panel);
     border-left: 1px solid var(--line);
+  }
+  /* Recolhido: uma faixa estreita, o canvas fica com a largura. */
+  .panel.closed {
+    width: 32px;
+    padding: 0;
+    overflow: hidden;
+  }
+  .toggle {
+    position: absolute;
+    top: 6px;
+    right: 4px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
   }
   h2 {
     margin: 0 0 10px;

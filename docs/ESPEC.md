@@ -106,7 +106,9 @@ Status: Error tem prioridade; senão Warning se houver ≥ 2 itens de nível sup
 - Grid: toolbar esquerda estreita | canvas | painel direito ~260 px; barra de status embaixo em largura total. Dark UI, alto contraste.
 - Toolbar: Selecionar (V), Zoom (Z; Alt = afastar) e Centralizar câmera, com ícone e nome; Nova célula como teclado numérico 0–9 (cada tecla cria a célula, como as teclas `0`–`9`); `+ − × ÷`, `±`, `=`. Botões só habilitados quando válidos no estado atual.
 - Câmera: pan arrastando o fundo (V) ou Espaço+arrastar; scroll = zoom suave no cursor; limites 0,25–4.
-- Painel direito: uma linha por item de nível superior com o rótulo; clique centraliza a câmera nele.
+- Painel direito: uma linha por item de nível superior com o rótulo; clique centraliza a câmera nele. Recolhível
+  (botão `›`/`‹` no canto; recolhido vira uma faixa de 32 px e o canvas ganha a largura); cada módulo lembra o seu
+  estado entre sessões, e por padrão só o Mistério começa aberto (ESPEC-v2 §2).
 - Célula: glóbulos em grade de ceil(√n) colunas; célula cresce com a grade; n > 100 → grade 10×10 esmaecida + badge numérico. Mãe montada: borda tracejada; avaliada: sólida. Rótulo em pílula abaixo; ajustar `resolution` do texto ao zoom. Célula resto: pílula "resto".
 - Animação: GSAP timeline gerada do roteiro; fases de 0,3–0,6 s; easing orgânico (elástico/back) + leve tremor; com > 100 glóbulos, animar por blocos (cada agrupamento anda junto, sem tremor) e compactar direto na grade 10×10 esmaecida. Sequências longas de `Clone`/`Deal` tocam em no máximo 6 lotes em cascata (reação de até ~8 s; o roteiro não muda). Input bloqueado durante a animação; Esc pula para o resultado. Velocidade escolhida na barra de status, à direita (1×, 0,5×, 0,2×), guardada entre sessões; vale também para a reexecução de células abertas. Modo "Passo a passo" (botão na barra de status, guardado entre sessões): a reação para depois de cada fase tocada; Espaço, → ou o botão "Próximo passo" avança; desligar no meio segue até o fim.
 - Mãe montada que cobre outra célula é empurrada para o lugar livre mais próximo (`move_cell`); células que mudam de lugar deslizam.

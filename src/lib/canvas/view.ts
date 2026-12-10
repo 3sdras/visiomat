@@ -75,6 +75,8 @@ export class SceneView {
   private space = false;
   private alt = false;
   private destroyed = false;
+  /** O `resizeTo` do Pixi só ouve a janela; o painel recolhível muda a largura do canvas sozinho. */
+  private resizer: ResizeObserver | null = null;
   /** Durante a reação a vista não segue a cena e não aceita gestos em células. */
   private frozen = false;
   private isoLayer = new Container();
@@ -107,6 +109,8 @@ export class SceneView {
     }
     this.app = app;
     host.appendChild(app.canvas);
+    this.resizer = new ResizeObserver(() => app.resize());
+    this.resizer.observe(host);
     this.art = new GlobArt(app.renderer);
     this.art.letter = this.module === "mystery" ? "?" : "x";
     app.stage.addChild(this.world);
@@ -129,6 +133,7 @@ export class SceneView {
 
   destroy() {
     this.destroyed = true;
+    this.resizer?.disconnect();
     window.removeEventListener("pointermove", this.onPointerMove);
     window.removeEventListener("pointerup", this.onPointerUp);
     window.removeEventListener("keydown", this.onKey);

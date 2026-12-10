@@ -8,6 +8,7 @@ export type Speed = (typeof SPEEDS)[number];
 const SPEED_KEY = "visiomat.speed";
 const STEPPING_KEY = "visiomat.stepping";
 const MODULE_KEY = "visiomat.module";
+const PANEL_KEY = "visiomat.panel";
 
 /** Módulo da última sessão (ESPEC-v2 §2); Inteiros na primeira vez. */
 export function savedModule(): Module {
@@ -17,6 +18,16 @@ export function savedModule(): Module {
 
 export function saveModule(m: Module) {
   localStorage.setItem(MODULE_KEY, m);
+}
+
+/** Painel direito aberto ou recolhido, por módulo; por padrão aberto só no Mistério (os controles do jogo). */
+function savedPanel(): Record<Module, boolean> {
+  const defaults = { integers: false, algebra: false, mystery: true, fractions: false };
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem(PANEL_KEY) ?? "{}") };
+  } catch {
+    return defaults;
+  }
 }
 
 function savedSpeed(): Speed {
@@ -75,6 +86,7 @@ class AppState {
   piece = $state(1);
   #speed = $state<Speed>(savedSpeed());
   #stepping = $state(localStorage.getItem(STEPPING_KEY) === "1");
+  #panel = $state(savedPanel());
   /** Passo a passo: reação parada depois da fase `n` de `total`. */
   step = $state.raw<{ n: number; total: number } | null>(null);
   /** Reação em curso: a entrada do usuário fica bloqueada. */
@@ -170,6 +182,16 @@ class AppState {
   set stepping(on: boolean) {
     this.#stepping = on;
     localStorage.setItem(STEPPING_KEY, on ? "1" : "0");
+  }
+
+  get panelOpen() {
+    return this.#panel[this.scene.module];
+  }
+
+  /** Abre ou recolhe o painel do módulo atual; vale também para as próximas sessões. */
+  set panelOpen(open: boolean) {
+    this.#panel = { ...this.#panel, [this.scene.module]: open };
+    localStorage.setItem(PANEL_KEY, JSON.stringify(this.#panel));
   }
 
   cell(id: number): CellDto | undefined {
