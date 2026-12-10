@@ -1,12 +1,13 @@
-//! Frações (ESPEC-v2 §10.1): peças, lupa (`Refine`), Juntar (`Coarsen`) e as regras das operações.
+//! Frações (ESPEC-v2 §10): peças, lupa (`Refine`), Juntar e Simplificar (`Coarsen`) e as regras das
+//! operações.
 
 use super::*;
 use crate::engine::cell::GlobId;
 
 pub const ERR_PARTS: &str = "pedaço pequeno demais (máximo 1/12)";
 pub const ERR_LCD: &str = "o denominador comum passa de 12";
-pub const ERR_MUL_PIECES: &str = "por enquanto, multiplique por um número inteiro";
-pub const ERR_DIV_PIECES: &str = "por enquanto, divida só inteiros";
+pub const ERR_DIV_FRACTION: &str = "por enquanto, divida por um número inteiro";
+pub const ERR_SIMPLE: &str = "já está simplificada";
 pub const ERR_NOTHING_TO_SPLIT: &str = "nada para repartir";
 pub const ERR_NOTHING_TO_JOIN: &str = "não há peças para formar um inteiro";
 
@@ -25,6 +26,13 @@ fn name(parts: u8) -> String {
         10 => "décimos".into(),
         p => format!("{p} avos"),
     }
+}
+
+fn gcd(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
 }
 
 fn ids(globs: &[Glob]) -> Vec<GlobId> {
@@ -121,6 +129,42 @@ impl Scene {
         Ok(self.finish_transform(id, script, wholes))
     }
 
+    /// Simplificar (ESPEC-v2 §10.2): em cada grupo de n peças iguais de 1/p, g = MDC(n, p); cada g
+    /// peças viram uma peça de 1/(p/g). Os inteiros ficam.
+    pub fn simplify(&mut self, id: CellId) -> Result<Script, String> {
+        if self.module != Module::Fractions {
+            return Err(ops::ERR_MODULE.into());
+        }
+        let globs = self.operand(id)?.globs.clone();
+        let (mut result, pieces): (Vec<Glob>, Vec<Glob>) = globs.into_iter().partition(|g| g.parts == 1);
+        let mut kinds: BTreeMap<(u8, bool), Vec<Glob>> = BTreeMap::new();
+        for g in pieces {
+            kinds.entry((g.parts, g.sign == Sign::Neg)).or_default().push(g);
+        }
+        let mut groups = Vec::new();
+        for ((parts, _), items) in kinds {
+            let g = gcd(items.len(), usize::from(parts));
+            if g == 1 {
+                result.extend(items);
+                continue;
+            }
+            for chunk in items.chunks_exact(g) {
+                let bigger = Glob {
+                    id: ops::new_glob_id(&mut self.next_glob),
+                    parts: parts / g as u8,
+                    ..chunk[0]
+                };
+                groups.push((ids(chunk), bigger.id));
+                result.push(bigger);
+            }
+        }
+        if groups.is_empty() {
+            return Err(ERR_SIMPLE.into());
+        }
+        let script = vec![vec![Step::Coarsen { groups }]];
+        Ok(self.finish_transform(id, script, result))
+    }
+
     /// Fecha o roteiro de lupa ou Juntar (Collapse na própria célula) e troca os itens dela.
     fn finish_transform(&mut self, id: CellId, mut script: Script, result: Vec<Glob>) -> Script {
         script.push(vec![Step::Collapse {
@@ -148,11 +192,23 @@ impl Scene {
                     return Err(ops::ERR_TOO_BIG.into());
                 }
             }
-            Op::Mul if pieces(b) => return Err(ERR_MUL_PIECES.into()),
-            Op::Mul if (a.globs.len() as u64).saturating_mul(b.globs.len() as u64) > ops::MAX_ITEMS => {
-                return Err(ops::ERR_TOO_BIG.into());
+            Op::Mul => {
+                // Gatilho de 1/p copia em peças p vezes menores (ESPEC-v2 §10.2).
+                let max = |c: &Cell| c.globs.iter().map(|g| u64::from(g.parts)).max().unwrap_or(1);
+                if max(a) * max(b) > u64::from(ops::MAX_PARTS) {
+                    return Err(ops::ERR_TOO_SMALL.into());
+                }
+                if (a.globs.len() as u64).saturating_mul(b.globs.len() as u64) > ops::MAX_ITEMS {
+                    return Err(ops::ERR_TOO_BIG.into());
+                }
             }
-            Op::Div if pieces(a) || pieces(b) => return Err(ERR_DIV_PIECES.into()),
+            Op::Div if pieces(b) => return Err(ERR_DIV_FRACTION.into()),
+            // Divisor positivo: ensaia a repartição (peça menor que 1/12, itens demais). Zero e
+            // negativo ficam para `compute`.
+            Op::Div if !b.globs.is_empty() && b.globs.iter().all(|g| g.sign == Sign::Pos) => {
+                let mut scratch = self.next_glob;
+                ops::script_share(a.id, a, b, &mut scratch)?;
+            }
             _ => {}
         }
         Ok(())
@@ -308,16 +364,16 @@ mod tests {
         let fifth = pieces(&mut s, 1, 5);
         let half = pieces(&mut s, 1, 2);
         let three = s.create_cell(3, 0.0, 0.0).unwrap();
-        let halves = pieces(&mut s, 2, 2);
-        let two = s.create_cell(2, 0.0, 0.0).unwrap();
+        let third = pieces(&mut s, 1, 3);
         let zero = s.create_cell(0, 0.0, 0.0).unwrap();
         let big = s.create_cell(999, 0.0, 0.0).unwrap();
         let before = s.clone();
         let err = |r: Result<CellId, String>| r.unwrap_err();
         assert_eq!(err(s.assemble(quarter, Op::Add, fifth)), ERR_LCD);
-        assert_eq!(err(s.assemble(three, Op::Mul, half)), ERR_MUL_PIECES);
-        assert_eq!(err(s.assemble(half, Op::Div, three)), ERR_DIV_PIECES);
-        assert_eq!(err(s.assemble(halves, Op::Div, two)), ERR_DIV_PIECES);
+        assert_eq!(err(s.assemble(fifth, Op::Mul, third)), ops::ERR_TOO_SMALL);
+        assert_eq!(err(s.assemble(three, Op::Div, half)), ERR_DIV_FRACTION);
+        assert_eq!(err(s.assemble(fifth, Op::Div, three)), ops::ERR_TOO_SMALL);
+        assert_eq!(err(s.assemble(three, Op::Div, zero)), ops::ERR_DIV_ZERO);
         assert_eq!(err(s.assemble(big, Op::Add, half)), ops::ERR_TOO_BIG);
         assert_eq!(err(s.create_pieces(1, 13, 0.0, 0.0)), ERR_PARTS);
         assert_eq!(s.refine(half, 3).unwrap_err(), "meios não se repartem em terços");
@@ -327,6 +383,8 @@ mod tests {
         assert_eq!(s.refine(half, 13).unwrap_err(), ERR_PARTS);
         assert_eq!(s.coarsen(half).unwrap_err(), ERR_NOTHING_TO_JOIN);
         assert_eq!(s.coarsen(three).unwrap_err(), ERR_NOTHING_TO_JOIN);
+        assert_eq!(s.simplify(third).unwrap_err(), ERR_SIMPLE);
+        assert_eq!(s.simplify(three).unwrap_err(), ERR_SIMPLE);
         assert_eq!(s, before);
 
         // Filho de mãe montada não passa pela lupa.
@@ -340,7 +398,113 @@ mod tests {
         assert_eq!(s.create_pieces(1, 2, 0.0, 0.0).unwrap_err(), ops::ERR_MODULE);
         assert_eq!(s.refine(one, 2).unwrap_err(), ops::ERR_MODULE);
         assert_eq!(s.coarsen(one).unwrap_err(), ops::ERR_MODULE);
+        assert_eq!(s.simplify(one).unwrap_err(), ops::ERR_MODULE);
         assert_eq!(s.create_pieces(4, 1, 0.0, 0.0).map(|id| s.cell(id).unwrap().globs.len()), Ok(4));
+    }
+
+    #[test]
+    fn seven_divided_by_two_is_three_and_a_half() {
+        let mut s = frac();
+        let (a, b) = (s.create_cell(7, 0.0, 0.0).unwrap(), s.create_cell(2, 0.0, 0.0).unwrap());
+        let (m, script) = run(&mut s, a, Op::Div, b);
+        assert_eq!(sizes(&s, m), vec![(1, Sign::Pos), (1, Sign::Pos), (1, Sign::Pos), (2, Sign::Pos)]);
+        assert_eq!(s.cell(m).unwrap().label(), "7 ÷ 2 = 7/2");
+        assert!(script.iter().flatten().any(|st| matches!(st, Step::Refine { parts: 2, globs, .. } if globs.len() == 1)));
+        assert_eq!(s.top_level(), vec![m], "sem célula resto");
+
+        // ½ ÷ 2: o meio passa pela lupa em quartos.
+        let (a, b) = (pieces(&mut s, 1, 2), s.create_cell(2, 0.0, 0.0).unwrap());
+        let (m, _) = run(&mut s, a, Op::Div, b);
+        assert_eq!(sizes(&s, m), vec![(4, Sign::Pos)]);
+        // −3 ÷ 2 reparte vermelhos.
+        let (a, b) = (s.create_cell(-3, 0.0, 0.0).unwrap(), s.create_cell(2, 0.0, 0.0).unwrap());
+        let (m, _) = run(&mut s, a, Op::Div, b);
+        assert_eq!(sizes(&s, m), vec![(1, Sign::Neg), (2, Sign::Neg)]);
+    }
+
+    /// Dividendos com peças, mistos e negativos por 1..=6: nada sobra e o valor confere; o único
+    /// erro possível é a peça menor que 1/12.
+    #[test]
+    fn division_sweep() {
+        let cases: &[(i64, u8)] = &[(7, 1), (1, 2), (3, 4), (5, 6), (2, 3), (-3, 1), (-5, 4), (3, 2), (9, 1)];
+        let mut ok = 0;
+        for &(n, p) in cases {
+            for k in 1..=6 {
+                for mixed in [false, true] {
+                    let mut s = frac();
+                    let a = pieces(&mut s, n, p);
+                    if mixed && s.coarsen(a).is_err() {
+                        continue;
+                    }
+                    let value = s.cell(a).unwrap().value.coef(0);
+                    let b = s.create_cell(k, 0.0, 0.0).unwrap();
+                    match s.assemble(a, Op::Div, b) {
+                        Err(e) => assert_eq!(e, ops::ERR_TOO_SMALL, "{n}/{p} ÷ {k}"),
+                        Ok(m) => {
+                            s.cancel_assembly(m).unwrap();
+                            let (m, _) = run(&mut s, a, Op::Div, b);
+                            let expected = value.checked_mul(Q { num: 1, den: k as u64 }).unwrap();
+                            assert_eq!(s.cell(m).unwrap().value, Poly::from(expected), "{n}/{p} ÷ {k}");
+                            ok += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(ok > 40, "{ok} divisões");
+    }
+
+    #[test]
+    fn simplify_groups_by_gcd() {
+        let mut s = frac();
+        for ((n, p), expected) in [
+            ((6, 8), vec![(4, Sign::Pos); 3]),
+            ((4, 6), vec![(3, Sign::Pos); 2]),
+            ((6, 6), vec![(1, Sign::Pos)]),
+            ((-2, 4), vec![(2, Sign::Neg)]),
+        ] {
+            let c = pieces(&mut s, n, p);
+            transform(&mut s, c, |s| s.simplify(c));
+            assert_eq!(sizes(&s, c), expected, "{n}/{p}");
+        }
+        // Misto: 6/4 → Juntar → 1 + 2/4 → Simplificar → 1 + 1/2.
+        let c = pieces(&mut s, 6, 4);
+        transform(&mut s, c, |s| s.coarsen(c));
+        transform(&mut s, c, |s| s.simplify(c));
+        assert_eq!(sizes(&s, c), vec![(1, Sign::Pos), (2, Sign::Pos)]);
+        assert_eq!(s.cell(c).unwrap().label(), "6/4");
+    }
+
+    #[test]
+    fn multiplication_by_a_fraction() {
+        let mut s = frac();
+        let (a, b) = (s.create_cell(3, 0.0, 0.0).unwrap(), pieces(&mut s, 1, 2));
+        let (m, _) = run(&mut s, a, Op::Mul, b);
+        assert_eq!(sizes(&s, m), vec![(2, Sign::Pos); 3]);
+        assert_eq!(s.cell(m).unwrap().label(), "3 × 1/2 = 3/2");
+
+        let (a, b) = (pieces(&mut s, 1, 2), pieces(&mut s, 1, 3));
+        let (m, _) = run(&mut s, a, Op::Mul, b);
+        assert_eq!(sizes(&s, m), vec![(6, Sign::Pos)]);
+
+        let (a, b) = (pieces(&mut s, 3, 4), pieces(&mut s, 2, 3));
+        let (m, _) = run(&mut s, a, Op::Mul, b);
+        assert_eq!(sizes(&s, m), vec![(12, Sign::Pos); 6]);
+        assert_eq!(s.cell(m).unwrap().value, Poly::from(q(1, 2)));
+
+        // 1½ × ½: o inteiro vira um meio e o meio, um quarto.
+        let a = pieces(&mut s, 3, 2);
+        s.coarsen(a).unwrap();
+        let b = pieces(&mut s, 1, 2);
+        let (m, _) = run(&mut s, a, Op::Mul, b);
+        assert_eq!(sizes(&s, m), vec![(2, Sign::Pos), (4, Sign::Pos)]);
+
+        // Vermelho vezes fração.
+        let (a, b) = (pieces(&mut s, 1, 2), s.create_cell(1, 0.0, 0.0).unwrap());
+        let neg = s.assemble_neg(b).unwrap();
+        s.evaluate(neg).unwrap();
+        let (m, _) = run(&mut s, a, Op::Mul, neg);
+        assert_eq!(sizes(&s, m), vec![(2, Sign::Neg)]);
     }
 
     #[test]
@@ -374,6 +538,23 @@ mod tests {
         assert!(simulate(&signs, &vec![vec![join(&[1, 2])], vec![collapse(&[9])]]).is_err());
         let two = [g(1, Sign::Pos, 2), g(2, Sign::Pos, 2)];
         assert!(simulate(&two, &vec![vec![join(&[1, 2])], vec![collapse(&[9])]]).is_ok());
+        let quarters = [g(1, Sign::Pos, 4), g(2, Sign::Pos, 4), g(3, Sign::Pos, 4)];
+        assert!(simulate(&quarters, &vec![vec![join(&[1, 2, 3])], vec![collapse(&[9])]]).is_err());
+        let fourths2 = &quarters[..2];
+        let out = simulate(fourths2, &vec![vec![join(&[1, 2])], vec![collapse(&[9])]]).unwrap();
+        assert_eq!(out.result[0].parts, 2);
+
+        // Clone por fração: cópia menor que 1/12 não vale.
+        let clone = Step::Clone {
+            trigger: GlobId(2),
+            source: vec![GlobId(1)],
+            created: vec![GlobId(3)],
+        };
+        let small = [g(1, Sign::Pos, 4), g(2, Sign::Pos, 4)];
+        assert!(simulate(&small, &vec![vec![clone.clone()], vec![collapse(&[1, 2, 3])]]).is_err());
+        let fine = [g(1, Sign::Pos, 4), g(2, Sign::Pos, 3)];
+        let out = simulate(&fine, &vec![vec![clone], vec![collapse(&[1, 2, 3])]]).unwrap();
+        assert_eq!(out.result[2].parts, 12);
 
         let pair = Step::Annihilate {
             pairs: vec![(GlobId(1), GlobId(2))],

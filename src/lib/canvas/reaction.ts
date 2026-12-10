@@ -465,7 +465,8 @@ export class Reaction {
       const from = this.pos.get(source[i]) ?? { x: 0, y: 0 };
       this.sign.set(id, this.sign.get(source[i]) ?? "pos");
       this.degree.set(id, this.degree.get(source[i]) ?? 0);
-      this.parts.set(id, this.parts.get(source[i]) ?? 1);
+      // Gatilho de 1/p: cópias p vezes menores (ESPEC-v2 §10.2).
+      this.parts.set(id, (this.parts.get(source[i]) ?? 1) * (this.parts.get(trigger) ?? 1));
       const s = this.addSprite(id, from, 0);
       this.tl.set(s, { x: from.x, y: from.y }, t);
       this.tl.to(s, { alpha: 1, duration: this.d * 0.3 }, t);
@@ -539,25 +540,30 @@ export class Reaction {
     this.replace([id], created);
   }
 
-  /** Juntar: as fatias se encaixam numa pizza cheia, que vira o ponto inteiro. */
+  /**
+   * Juntar e Simplificar: k fatias de 1/p se encaixam na forma da fatia de 1/(p/k) (k = p: a pizza
+   * cheia), que aparece no lugar delas.
+   */
   private coarsen(pieces: number[], whole: number, t: number) {
     const d = this.d;
     const center = this.pos.get(pieces[0]) ?? { x: 0, y: 0 };
-    const n = pieces.length;
+    const base = center.r ?? 0;
+    const p = this.parts.get(pieces[0]) ?? 1;
     const sprites = this.spritesOf(pieces);
     sprites.forEach((s, k) => {
-      const r = (k * 2 * Math.PI) / n;
+      const r = base + (k * 2 * Math.PI) / p;
       this.tl.to(s, { x: center.x, y: center.y, rotation: r, duration: d * 0.4, ease: "power2.inOut" }, t);
     });
     this.tl.to(sprites, { alpha: 0, duration: d * 0.2 }, t + d * 0.5);
     this.sign.set(whole, this.sign.get(pieces[0]) ?? "pos");
     this.degree.set(whole, this.degree.get(pieces[0]) ?? 0);
-    this.parts.set(whole, 1);
-    const w = this.addSprite(whole, { x: center.x, y: center.y }, 0);
+    const bigger = p / pieces.length;
+    this.parts.set(whole, bigger);
+    const w = this.addSprite(whole, { x: center.x, y: center.y, r: bigger > 1 ? base : 0 }, 0);
     this.tl.to(w, { alpha: 1, duration: d * 0.2 }, t + d * 0.45);
     this.tl.fromTo(w.scale, { x: 1.25, y: 1.25 }, { x: 1, y: 1, duration: d * 0.3, ease: "back.out(2)" }, t + d * 0.45);
     this.replace(pieces, [whole]);
-    this.pos.set(whole, { x: center.x, y: center.y });
+    this.pos.set(whole, { x: center.x, y: center.y, r: bigger > 1 ? base : undefined });
   }
 
   /** Uma segunda embalagem envolve cada item: ele cresce, ganha faixa e expoente e assenta. */

@@ -1,8 +1,7 @@
 # Especificação — Visiomat v2
 
 Complementa `ESPEC.md` (v1). O que não aparece aqui continua como na v1. Marcos: `ROTEIRO.md`, M7 em diante.
-As seções 1–9 e 10.1 valem para os marcos M7–M14 e já estão no nível de detalhe da v1. A seção 10.2 (M15) é o
-desenho geral: é detalhada no início do marco, antes do código.
+As seções 1–10 valem para os marcos M7–M15, no nível de detalhe da v1.
 
 ## 1. Conceito
 - Além dos pontos (glóbulos, ±1), uma célula pode conter **caixas**. Uma caixa é uma variável: guarda uma quantidade
@@ -261,9 +260,8 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
 - **Soma e subtração**: o Rust calcula o MMC dos tamanhos dos dois lados; uma fase `Refine` por célula que precisar
   (antes da troca de sinal e da junção), depois a v1. Só peças do mesmo tamanho se aniquilam. MMC > 12 → "o
   denominador comum passa de 12". O resultado fica em peças do MMC (½ + ⅓ = 5/6 em sextos).
-- **Multiplicação**: o segundo fator só com inteiros (as peças do primeiro são copiadas, como na v1) → senão "por
-  enquanto, multiplique por um número inteiro". **Divisão**: só inteiros, como na v1 → senão "por enquanto, divida
-  só inteiros". **Oposto**: como na v1. Sem caixas, balança nem potência.
+- **Multiplicação**: o segundo fator só com inteiros (as peças do primeiro são copiadas, como na v1). **Divisão**: só
+  inteiros, como na v1. (O M15 troca as duas: §10.2.) **Oposto**: como na v1. Sem caixas, balança nem potência.
 - **Limites** (erro com a cena inalterada): peça até 1/12 → "pedaço pequeno demais (máximo 1/12)"; no máximo 999
   itens por célula, contando os que a lupa e o MMC criam → "valor grande demais para visualizar".
 - **Desenho**: a peça de 1/d é uma fatia de 360°/d; as peças do mesmo tamanho se arrumam em pizzas de d fatias (7/6 =
@@ -271,9 +269,24 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   ponto dos outros módulos. A lupa corta o item em fatias que se encaixam nas pizzas; o Juntar funde uma pizza cheia
   num ponto.
 
-### 10.2 M15 (detalhar no início do marco)
-- **Divisão sem resto**: o que sobra é refinado em b partes e repartido: `7 ÷ 2 = 3½`.
-- Simplificar pelo MDC; multiplicação por fração. Frações com caixas (`½x`) ficam para depois.
+### 10.2 M15 — divisão sem resto, Simplificar, multiplicação por fração
+- **Divisão sem resto** (só no módulo; Inteiros segue com resto): o divisor é um inteiro positivo, só de pontos
+  inteiros → senão "por enquanto, divida por um número inteiro" (0 e negativo: os erros de sempre). O dividendo pode
+  ter peças e ser negativo. Roteiro com os passos que já existem: `MakeGroups` (b grupos), rodadas de inteiros; a
+  sobra (< b) passa pela lupa em peças de 1/b e entra na fila desse tamanho; depois cada tamanho de peça, do maior
+  para o menor, em rodadas, e a sobra de 1/p vira peças de 1/(p·b). Nada sobra; o grupo 0 é o resultado (`Collapse`),
+  os outros e o divisor somem (`Consume`). `7 ÷ 2` = 3 pontos e meio. Peça menor que 1/12 → "o pedaço ficaria menor
+  que 1/12"; mais de 999 itens → "valor grande demais para visualizar".
+- **Simplificar** (`simplify(cell)`, botão na barra): em cada grupo de peças iguais (tamanho p, mesmo sinal, n
+  peças), g = MDC(n, p); se g > 1, cada g peças viram uma peça de 1/(p/g) (6/8 → 3 quartos; 6/6 → 1 inteiro). Os
+  inteiros ficam. Nada muda → "já está simplificada". O valor e a história não mudam, como na lupa.
+- **`Coarsen` generalizado**: cada grupo de k peças iguais de 1/p, k divisor de p, vira uma peça de 1/(p/k)
+  (o Juntar é o caso k = p). A animação encaixa as fatias na forma da fatia maior.
+- **Multiplicação por fração**: cada item do segundo fator faz uma cópia do primeiro (§5.2); um gatilho de 1/p copia
+  em peças p vezes menores (o item de 1/q vira peça de 1/(q·p)): `3 × ½` = 3 meios. O `Clone` passa a criar cópias
+  do tamanho origem × gatilho (gatilho inteiro: como antes). Peça menor que 1/12 → "o pedaço ficaria menor que 1/12".
+- **Texto**: o valor continua fração imprópria (`7 ÷ 2 = 7/2`); o desenho mostra 3 pontos e meio.
+- **Depois do M15**: dividir por fração ("quantos meios cabem"), número misto no texto, frações com caixas (`½x`).
 
 ## 11. Comandos Tauri (novos)
 - `set_module(module) -> SceneDto` (a cena do módulo);
@@ -282,7 +295,8 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
 - M12: `make_equation(a, b)`, `apply_both(eq, op, c)`;
 - M13: `new_challenge(level)`, `guess(n)`;
 - M14: `create_cell(value, x, y, parts?)`, `refine(cell, parts)` e `coarsen(cell)` (→ `{ scene, reactions }`, uma
-  reação da própria célula); `GlobDto` ganha `parts`.
+  reação da própria célula); `GlobDto` ganha `parts`;
+- M15: `simplify(cell)` (como `coarsen`).
 
 DTO: `GlobDto` ganha `degree`; `CellDto.value` vira texto formatado pelo Rust (o front nunca calcula).
 Violação de regra continua sendo status de erro com a cena inalterada.

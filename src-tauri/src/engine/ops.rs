@@ -30,6 +30,7 @@ pub const ERR_EXP_RANGE: &str = "v2: expoente de 1 a 9";
 pub const ERR_EXP_NUMBER: &str = "o expoente tem que ser um número";
 pub const ERR_SUBST_NUMBER: &str = "x só pode valer um número";
 pub const ERR_NO_BOX: &str = "não há caixa para abrir";
+pub const ERR_TOO_SMALL: &str = "o pedaço ficaria menor que 1/12";
 
 /// Módulo da cena (ESPEC-v2 §2): decide quais operações valem.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -106,6 +107,21 @@ pub fn compute(module: Module, op: Op, a: &Poly, b: &Poly) -> Result<Outcome, St
 }
 
 fn divide(module: Module, a: &Poly, b: &Poly) -> Result<Outcome, String> {
+    if module == Module::Fractions {
+        // ESPEC-v2 §10.2: sem resto; o divisor é inteiro (`assemble` garantiu: sem peças).
+        let k = b.coef(0);
+        if k == Q::ZERO {
+            return Err(ERR_DIV_ZERO.into());
+        }
+        if k.is_negative() {
+            return Err(ERR_DIV_POSITIVE.into());
+        }
+        let value = a.coef(0).checked_mul(Q { num: 1, den: k.num.unsigned_abs() }).ok_or(ERR_TOO_BIG)?;
+        return Ok(Outcome {
+            value: value.into(),
+            remainder: None,
+        });
+    }
     if !module.has_boxes() {
         // v1: só naturais, com resto.
         let (av, bv) = (a.coef(0), b.coef(0));
@@ -344,10 +360,12 @@ fn distribute(
     let mut copies: Vec<(Glob, Vec<Glob>)> = Vec::new();
     if !items.is_empty() {
         for trigger in by {
+            // Gatilho de 1/p: cópias p vezes menores (ESPEC-v2 §10.2); `assemble` garantiu ≤ 1/12.
             let created: Vec<Glob> = items
                 .iter()
                 .map(|g| Glob {
                     id: new_glob_id(next_glob),
+                    parts: g.parts * trigger.parts,
                     ..*g
                 })
                 .collect();
@@ -522,6 +540,71 @@ pub fn script_div(mother: CellId, a: &Cell, b: &Cell, rest: Option<CellId>) -> B
         result,
         remainder: aside,
     }
+}
+
+/// Divisão sem resto do módulo Frações (ESPEC-v2 §10.2): b grupos; cada tamanho, do maior
+/// pedaço para o menor, em rodadas de b; a sobra de 1/p passa pela lupa em peças de 1/(p·b) e
+/// entra na fila desse tamanho. Nada sobra. `b` só tem pontos inteiros positivos.
+pub fn script_share(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> Result<Built, String> {
+    let k = b.globs.len();
+    let mut script = vec![
+        vec![Step::Wrap {
+            mother,
+            children: vec![a.id, b.id],
+        }],
+        vec![Step::MakeGroups {
+            markers: ids(&b.globs),
+        }],
+    ];
+    let mut queue: BTreeMap<(Degree, u8, bool), Vec<Glob>> = BTreeMap::new();
+    for g in &a.globs {
+        queue.entry((g.degree, g.parts, g.sign == Sign::Neg)).or_default().push(*g);
+    }
+    let mut groups: Vec<Vec<Glob>> = vec![Vec::new(); k];
+    let mut alive = a.globs.len() + k;
+    while let Some(((degree, parts, neg), items)) = queue.pop_first() {
+        let mut rounds = items.chunks_exact(k);
+        for round in rounds.by_ref() {
+            let moves = round.iter().enumerate().map(|(i, g)| (g.id, i as u32)).collect();
+            script.push(vec![Step::Deal { moves }]);
+            for (group, g) in groups.iter_mut().zip(round) {
+                group.push(*g);
+            }
+        }
+        let left = rounds.remainder();
+        if left.is_empty() {
+            continue;
+        }
+        let finer = usize::from(parts) * k;
+        if finer > usize::from(MAX_PARTS) {
+            return Err(ERR_TOO_SMALL.into());
+        }
+        alive += left.len() * (k - 1);
+        if alive as u64 > MAX_ITEMS {
+            return Err(ERR_TOO_BIG.into());
+        }
+        let pieces = refine(&mut script, left, finer as u8, next_glob);
+        queue.entry((degree, finer as u8, neg)).or_default().extend(pieces);
+    }
+    let result = groups[0].clone();
+    let consumed = groups[1..]
+        .iter()
+        .flatten()
+        .chain(&b.globs)
+        .map(|g| g.id)
+        .collect();
+    script.push(vec![
+        Step::Collapse {
+            mother,
+            result: ids(&result),
+        },
+        Step::Consume { globs: consumed },
+    ]);
+    Ok(Built {
+        script,
+        result,
+        remainder: vec![],
+    })
 }
 
 /// a [x = n]: B some (vira a informação "x = n"); as caixas abrem do maior grau para o menor,

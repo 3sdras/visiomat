@@ -345,6 +345,9 @@ impl Scene {
                     Op::Add => ops::script_add(mother, a, b, false, &mut self.next_glob),
                     Op::Sub => ops::script_add(mother, a, b, true, &mut self.next_glob),
                     Op::Mul => ops::script_mul(mother, a, b, &mut self.next_glob),
+                    Op::Div if self.module == Module::Fractions => {
+                        ops::script_share(mother, a, b, &mut self.next_glob)?
+                    }
                     Op::Div => ops::script_div(mother, a, b, rest),
                     Op::Pow => ops::script_pow(mother, a, b, &mut self.next_glob),
                     Op::Subst => ops::script_subst(mother, a, b, &mut self.next_glob),

@@ -81,7 +81,7 @@ impl Cell {
         let CellState::Evaluated { history } = &self.state else {
             return self.expr.to_string();
         };
-        match division_with_remainder(history) {
+        match division_with_remainder(history, &self.value) {
             Some((div, _, r)) if self.tag.as_deref() == Some(REMAINDER_TAG) => {
                 format!("resto de {div} = {r}")
             }
@@ -102,7 +102,7 @@ impl Cell {
         let CellState::Evaluated { history } = &self.state else {
             return None;
         };
-        let (_, q, r) = division_with_remainder(history)?;
+        let (_, q, r) = division_with_remainder(history, &self.value)?;
         let [a, b] = &history.children[..] else {
             return None;
         };
@@ -110,12 +110,13 @@ impl Cell {
     }
 }
 
-/// (`a ÷ b`, quociente, resto) quando a história é uma divisão com resto > 0.
-fn division_with_remainder(history: &History) -> Option<(Expr, Q, Q)> {
+/// (`a ÷ b`, quociente, resto) quando a história é uma divisão com resto > 0. `value` é o da
+/// própria célula: fracionário, a divisão foi sem resto (módulo Frações, ESPEC-v2 §10.2).
+fn division_with_remainder(history: &History, value: &Poly) -> Option<(Expr, Q, Q)> {
     let [a, b] = &history.children[..] else {
         return None;
     };
-    if history.op != Some(Op::Div) {
+    if history.op != Some(Op::Div) || !value.coef(0).is_integer() {
         return None;
     }
     let (av, bv) = (a.value.as_constant()?, b.value.as_constant()?);

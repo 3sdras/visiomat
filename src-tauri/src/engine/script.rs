@@ -73,7 +73,8 @@ pub enum Step {
         created: Vec<Vec<GlobId>>,
         parts: u8,
     },
-    /// Juntar: cada grupo de peças iguais (tantas quanto o tamanho) vira o ponto inteiro.
+    /// Juntar e Simplificar: cada grupo de k peças iguais de 1/p (k divisor de p) vira uma peça de
+    /// 1/(p/k); k = p dá o ponto inteiro.
     Coarsen {
         groups: Vec<(Vec<GlobId>, GlobId)>,
     },

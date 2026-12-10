@@ -103,6 +103,13 @@ pub fn coarsen(state: State<'_, SceneState>, cell: u64) -> EvalDto {
     transform_dto(ws.scene(), CellId(cell), Scene::coarsen)
 }
 
+/// Simplificar (ESPEC-v2 §10.2): uma reação da própria célula.
+#[tauri::command]
+pub fn simplify(state: State<'_, SceneState>, cell: u64) -> EvalDto {
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    transform_dto(ws.scene(), CellId(cell), Scene::simplify)
+}
+
 pub fn transform_dto(
     scene: &mut Scene,
     id: CellId,

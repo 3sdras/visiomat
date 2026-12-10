@@ -216,6 +216,11 @@ export class Assembly {
     this.transform((a) => api.coarsen(a));
   }
 
+  /** Simplificar: peças iguais se agrupam pelo MDC em peças maiores. */
+  simplify() {
+    this.transform((a) => api.simplify(a));
+  }
+
   /** Lupa e Juntar: reação da própria célula, que continua escolhida. */
   private transform(request: (a: number) => Promise<EvalDto>) {
     this.act(async () => {

@@ -15,6 +15,9 @@ export const refine = (cell: number, parts: number) => invoke<EvalDto>("refine",
 /** Juntar: grupos completos de peças viram pontos inteiros. */
 export const coarsen = (cell: number) => invoke<EvalDto>("coarsen", { cell });
 
+/** Simplificar (ESPEC-v2 §10.2): cada MDC de peças iguais vira uma peça maior. */
+export const simplify = (cell: number) => invoke<EvalDto>("simplify", { cell });
+
 export const moveCell = (id: number, x: number, y: number) =>
   invoke<SceneDto>("move_cell", { id, x, y });
 

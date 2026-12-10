@@ -147,9 +147,15 @@ impl Sim {
                 if source.len() != created.len() {
                     return Err("Clone com origem e cópias de tamanhos diferentes".into());
                 }
+                // Gatilho de 1/p: cópias p vezes menores (ESPEC-v2 §10.2).
+                let (_, _, by) = self.live(*trigger)?;
                 for (&s, &c) in source.iter().zip(created) {
-                    let item = self.live(s)?;
-                    self.create(c, item)?;
+                    let (sign, degree, parts) = self.live(s)?;
+                    let parts = parts
+                        .checked_mul(by)
+                        .filter(|&p| p <= MAX_PARTS)
+                        .ok_or_else(|| format!("cópia de {s:?} menor que 1/{MAX_PARTS}"))?;
+                    self.create(c, (sign, degree, parts))?;
                 }
             }
             Step::Consume { globs } => {
@@ -242,14 +248,16 @@ impl Sim {
                             return Err(format!("{id:?} não é igual às outras peças do grupo"));
                         }
                     }
+                    // k peças de 1/p (k divisor de p) viram uma de 1/(p/k); k = p: o inteiro.
                     let (sign, degree, p) = first;
-                    if p < 2 || pieces.len() != usize::from(p) {
-                        return Err(format!("{} peças de 1/{p} não formam um inteiro", pieces.len()));
+                    let k = pieces.len();
+                    if k < 2 || !usize::from(p).is_multiple_of(k) {
+                        return Err(format!("{k} peças de 1/{p} não formam uma peça maior"));
                     }
                     for &id in pieces {
                         self.remove(id);
                     }
-                    self.create(*whole, (sign, degree, 1))?;
+                    self.create(*whole, (sign, degree, p / k as u8))?;
                 }
             }
         }

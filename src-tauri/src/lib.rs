@@ -28,6 +28,7 @@ pub fn run() {
             commands::guess,
             commands::refine,
             commands::coarsen,
+            commands::simplify,
             commands::open_cell,
         ])
         .run(tauri::generate_context!())

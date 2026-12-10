@@ -167,6 +167,12 @@
         disabled={app.locked || !pickedCell}
         onclick={() => assembly.coarsen()}>Juntar</button
       >
+      <button
+        class="wide"
+        title="Simplificar: peças iguais se agrupam em peças maiores (pelo MDC)"
+        disabled={app.locked || !pickedCell}
+        onclick={() => assembly.simplify()}>Simplificar</button
+      >
     </div>
   {/if}
 
@@ -199,6 +205,8 @@
     gap: 8px;
     padding: 12px 10px;
     overflow-y: auto;
+    /* A barra tem 150px: a rolagem não pode comer a largura dos botões. */
+    scrollbar-width: thin;
     background: var(--panel);
     border-right: 1px solid var(--line);
   }
@@ -289,6 +297,9 @@
   .pieceOps button {
     height: 36px;
     font-size: 14px;
+  }
+  .pieceOps .wide {
+    grid-column: span 2;
   }
   .modules {
     display: grid;
