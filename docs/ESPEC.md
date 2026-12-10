@@ -88,6 +88,8 @@ Máquina de estados de montagem no front (UI); cada transição que altera célu
 | Aguarda B | clique em outra célula | `assemble(a, op, b)`: nasce a mãe tracejada com A e B dentro | verde: `3 + 5 — clique em =` |
 | Ocioso | clique em ± | aguarda operando | `−_` |
 | Aguarda operando | clique em célula | `assemble_neg(a)` | verde: `−(3) — clique em =` |
+| Aguarda B | clique em ± | aguarda operando, lembrando A e a operação (± de novo: volta a Aguarda B) | `2 × (−_)` |
+| Aguarda operando (vindo de Aguarda B) | clique em célula (não A) | `assemble_neg(b)` e `evaluate` na hora, com a animação; o oposto entra como B: `assemble(a, op, −b)` | verde: `2 × (−(3)) — clique em =` |
 | Montada | `=` ou Enter | `evaluate(mãe)` → roteiro → animação → compacta | conforme a cena |
 | qualquer pré-`=` | Esc / clique no fundo | `cancel_assembly`: desfaz a mãe, A e B voltam soltas | conforme a cena |
 

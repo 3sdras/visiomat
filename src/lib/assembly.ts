@@ -90,7 +90,8 @@ export class Assembly {
           await this.assemble(m.a, m.op, id);
           break;
         case "awaitingNeg":
-          await this.assembleNeg(id);
+          // `2 × ± 2`: o próprio A não pode virar o seu B.
+          if (m.then?.a !== id) await this.assembleNeg(id);
           break;
         case "awaitingEq":
           await this.assembleEquation(m.a, id);
@@ -136,9 +137,13 @@ export class Assembly {
 
   neg() {
     this.act(async () => {
-      const k = app.mode.kind;
-      if (k === "idle") app.mode = { kind: "awaitingNeg" };
-      else if (k === "awaitingNeg") app.mode = { kind: "idle" };
+      const m = app.mode;
+      if (m.kind === "idle") app.mode = { kind: "awaitingNeg" };
+      // No meio da conta (`2 × ± 3`): o oposto que vier entra como B.
+      else if (m.kind === "awaitingB") app.mode = { kind: "awaitingNeg", then: { a: m.a, op: m.op } };
+      // De novo: desiste do ±, volta ao que era.
+      else if (m.kind === "awaitingNeg")
+        app.mode = m.then ? { kind: "awaitingB", ...m.then } : { kind: "idle" };
     });
   }
 
@@ -274,7 +279,14 @@ export class Assembly {
   }
 
   private async assembleNeg(a: number) {
+    const m = app.mode;
+    const then = m.kind === "awaitingNeg" ? m.then : undefined;
     await this.settle(await app.run(api.assembleNeg(a)), [a]);
+    // ± no meio da conta (`2 × ± 3`): o oposto se resolve na hora e entra como B da conta.
+    const neg = app.mode;
+    if (!then || neg.kind !== "assembled") return;
+    await this.evaluate(neg.mother);
+    if (app.cell(neg.mother)?.topLevel) await this.assemble(then.a, then.op, neg.mother);
   }
 
   /** A e B viram uma balança, que já fica escolhida para a próxima operação. */

@@ -32,7 +32,9 @@
   const pieces = Array.from({ length: 12 }, (_, i) => i + 1);
 
   const kind = $derived(app.mode.kind);
-  const chosenOp = $derived(app.mode.kind === "awaitingB" ? app.mode.op : null);
+  const chosenOp = $derived(
+    app.mode.kind === "awaitingB" ? app.mode.op : app.mode.kind === "awaitingNeg" ? (app.mode.then?.op ?? null) : null,
+  );
   /** Uma célula (não uma balança) escolhida: pode virar o lado esquerdo de uma balança. */
   const pickedCell = $derived(app.mode.kind === "picked" && !app.equation(app.mode.a));
 </script>
@@ -133,7 +135,7 @@
     <button
       title="Oposto"
       class:active={kind === "awaitingNeg"}
-      disabled={app.locked || (kind !== "idle" && kind !== "awaitingNeg")}
+      disabled={app.locked || (kind !== "idle" && kind !== "awaitingNeg" && kind !== "awaitingB")}
       onclick={() => assembly.neg()}>±</button
     >
     <button title="Igual" disabled={app.locked || kind !== "assembled"} onclick={() => assembly.equals()}

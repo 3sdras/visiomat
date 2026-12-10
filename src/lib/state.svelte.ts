@@ -40,7 +40,8 @@ export type Mode =
   | { kind: "idle" }
   | { kind: "picked"; a: number }
   | { kind: "awaitingB"; a: number; op: OpName }
-  | { kind: "awaitingNeg" }
+  /** `then`: o ± veio no meio da conta (`2 × ± 3`); o oposto, já resolvido, vira o B dela. */
+  | { kind: "awaitingNeg"; then?: { a: number; op: OpName } }
   /** A escolhida, botão `⚖ =`: falta o lado direito da balança. */
   | { kind: "awaitingEq"; a: number }
   /** `mother` pode ser uma balança com os dois lados montados. */
@@ -100,7 +101,9 @@ class AppState {
   picked = $derived(
     this.mode.kind === "picked" || this.mode.kind === "awaitingB" || this.mode.kind === "awaitingEq"
       ? this.mode.a
-      : null,
+      : this.mode.kind === "awaitingNeg"
+        ? (this.mode.then?.a ?? null)
+        : null,
   );
   /** Balança cujo Conferir está à mão: a escolhida, ou a única coisa na cena (ESPEC-v2 §8). */
   checkTarget = $derived.by((): EquationDto | null => {
@@ -140,8 +143,14 @@ class AppState {
         if (m.op === "subst") return { level: "info", message: `${value(m.a)} [x = _]` };
         return { level: "info", message: `${value(m.a)} ${OP_SYMBOL[m.op]} _` };
       }
-      case "awaitingNeg":
-        return { level: "info", message: "−_" };
+      case "awaitingNeg": {
+        if (!m.then) return { level: "info", message: "−_" };
+        const { a, op } = m.then;
+        const eq = this.equation(a);
+        if (eq) return { level: "info", message: `${eq.label} — ${OP_SYMBOL[op]} (−_) dos dois lados` };
+        if (op === "subst") return { level: "info", message: `${value(a)} [x = −_]` };
+        return { level: "info", message: `${value(a)} ${OP_SYMBOL[op]} (−_)` };
+      }
       case "awaitingEq":
         return { level: "info", message: `${value(m.a)} = _` };
       case "assembled": {
