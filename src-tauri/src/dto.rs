@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
 use crate::engine::ops::Module;
-use crate::engine::scene::{Known, Level, Opened, Scene, Status};
+use crate::engine::scene::{Equation, Known, Level, Opened, Scene, Status, Verdict};
 use crate::engine::script::Script;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -120,7 +120,42 @@ pub struct StatusDto {
 pub struct SceneDto {
     pub module: ModuleDto,
     pub cells: Vec<CellDto>,
+    pub equations: Vec<EquationDto>,
     pub status: StatusDto,
+}
+
+/// Balança (ESPEC-v2 §8): `left` e `right` são células da lista (`topLevel: false`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EquationDto {
+    pub id: u64,
+    pub left: u64,
+    pub right: u64,
+    pub x: f64,
+    pub y: f64,
+    pub label: String,
+    pub top_level: bool,
+    /// Ausente durante a montagem e quando não há o que dizer.
+    pub verdict: Option<StatusDto>,
+    /// Resolvida: o botão Conferir aparece.
+    pub checkable: bool,
+}
+
+impl EquationDto {
+    pub fn new(scene: &Scene, e: &Equation) -> Self {
+        let verdict = scene.verdict(e.id);
+        EquationDto {
+            id: e.id.0,
+            left: e.left.0,
+            right: e.right.0,
+            x: e.x,
+            y: e.y,
+            label: scene.equation_label(e.id),
+            top_level: true,
+            verdict: verdict.map(|v| v.status().into()),
+            checkable: matches!(verdict, Some(Verdict::Solved(_))),
+        }
+    }
 }
 
 impl From<Status> for StatusDto {
@@ -184,19 +219,28 @@ impl SceneDto {
             .cells()
             .map(|c| CellDto::new(c, top.contains(&c.id)))
             .collect();
+        let equations = scene.equations().map(|e| EquationDto::new(scene, e)).collect();
         SceneDto {
             module: scene.module().into(),
             cells,
+            equations,
             status,
         }
     }
 }
 
-/// Resposta de `evaluate`: a cena final e o roteiro para animar (ausente em erro).
+/// Resposta de `evaluate`: a cena final e um roteiro por mãe avaliada (um por lado numa balança;
+/// vazio em erro).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct EvalDto {
     pub scene: SceneDto,
-    pub script: Option<Script>,
+    pub reactions: Vec<ReactionDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReactionDto {
+    pub mother: u64,
+    pub script: Script,
 }
 
 /// x conhecido na célula aberta: quantos itens há em cada caixa e se trocam de sinal.

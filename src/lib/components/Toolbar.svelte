@@ -33,6 +33,8 @@
 
   const kind = $derived(app.mode.kind);
   const chosenOp = $derived(app.mode.kind === "awaitingB" ? app.mode.op : null);
+  /** Uma célula (não uma balança) escolhida: pode virar o lado esquerdo de uma balança. */
+  const pickedCell = $derived(app.mode.kind === "picked" && !app.equation(app.mode.a));
 </script>
 
 <nav class="toolbar">
@@ -124,6 +126,15 @@
     <button title="Igual" disabled={app.locked || kind !== "assembled"} onclick={() => assembly.equals()}
       >=</button
     >
+    {#if algebra}
+      <button
+        class="word"
+        title="Balança: a escolhida = outra célula (B)"
+        class:active={kind === "awaitingEq"}
+        disabled={app.locked || (!pickedCell && kind !== "awaitingEq")}
+        onclick={() => assembly.balance()}>⚖ =</button
+      >
+    {/if}
   </div>
 
   <hr />
@@ -248,13 +259,18 @@
   .ops button.word {
     font-size: 20px;
   }
-  /* Álgebra: uma linha a mais de operações; mais baixas para caber sem rolar. */
+  /* Álgebra: três operações a mais (xⁿ, x =, ⚖ =); três por linha, mais baixas, para caber sem rolar. */
+  .ops.compact {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
   .ops.compact button {
     height: 38px;
+    padding: 0;
     font-size: 22px;
   }
   .ops.compact button.word {
-    font-size: 18px;
+    font-size: 15px;
   }
   .speeds {
     display: grid;

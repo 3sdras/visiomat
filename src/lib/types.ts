@@ -36,7 +36,23 @@ export interface StatusDto {
 export interface SceneDto {
   module: Module;
   cells: CellDto[];
+  equations: EquationDto[];
   status: StatusDto;
+}
+
+/** Balança (ESPEC-v2 §8): `left` e `right` são células de `cells`, com `topLevel: false`. */
+export interface EquationDto {
+  id: number;
+  left: number;
+  right: number;
+  x: number;
+  y: number;
+  label: string;
+  topLevel: boolean;
+  /** Ausente durante a montagem e quando não há o que dizer. */
+  verdict: StatusDto | null;
+  /** Resolvida: o botão Conferir aparece. */
+  checkable: boolean;
 }
 
 /** Passo de roteiro (src-tauri/src/engine/script.rs); pares e jogadas são `[id, id]`. */
@@ -58,9 +74,10 @@ export type Step =
 /** Fases em sequência; passos de uma fase em paralelo. */
 export type Script = Step[][];
 
+/** Um roteiro por mãe avaliada: um por lado montado numa balança; vazio em erro. */
 export interface EvalDto {
   scene: SceneDto;
-  script: Script | null;
+  reactions: { mother: number; script: Script }[];
 }
 
 /** x conhecido (célula reaberta de uma substituição): `count` itens em cada caixa, sinal trocado se `flip`. */

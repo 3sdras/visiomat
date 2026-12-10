@@ -15,7 +15,8 @@
 
   $effect(() => {
     const k = app.mode.kind;
-    view.render(app.scene.cells, app.picked, k === "awaitingB" || k === "awaitingNeg");
+    const candidates = k === "awaitingB" || k === "awaitingNeg" || k === "awaitingEq";
+    view.render(app.scene.cells, app.scene.equations, app.picked, candidates);
   });
   $effect(() => view.setTool(app.tool));
   $effect(() => view.setSpeed(app.speed));

@@ -1,8 +1,8 @@
 # Especificação — Visiomat v2
 
 Complementa `ESPEC.md` (v1). O que não aparece aqui continua como na v1. Marcos: `ROTEIRO.md`, M7 em diante.
-As seções 1–7 valem para os marcos M7–M11 e já estão no nível de detalhe da v1. As seções 8–10
-(equações, Caixa-mistério, frações) são o desenho geral: cada uma é detalhada no início do seu marco, antes do código.
+As seções 1–8 valem para os marcos M7–M12 e já estão no nível de detalhe da v1. As seções 9–10
+(Caixa-mistério, frações) são o desenho geral: cada uma é detalhada no início do seu marco, antes do código.
 
 ## 1. Conceito
 - Além dos pontos (glóbulos, ±1), uma célula pode conter **caixas**. Uma caixa é uma variável: guarda uma quantidade
@@ -17,7 +17,7 @@ As seções 1–7 valem para os marcos M7–M11 e já estão no nível de detalh
 
 ## 2. Módulos
 Seletor no topo da barra lateral: um botão por módulo disponível (Caixa-mistério e Frações entram nos seus marcos).
-No Álgebra, os botões de operação ficam mais baixos para a linha extra (`xⁿ`, `x =`) caber sem rolar. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
+No Álgebra, os botões de operação ficam mais baixos e três por linha, para `xⁿ`, `x =` e `⚖ =` caberem sem rolar. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
 (tudo em memória, sem salvar em disco). O último módulo usado fica guardado entre sessões.
 
 | Módulo | O que oferece | Marcos |
@@ -168,19 +168,44 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   a quadro. Os pontos não mudam. Durante uma reação, as caixas ficam no nível do momento do `=`.
 - Painel direito e barra de status como na v1, com o valor formatado.
 
-## 8. Equações — balança (M12; detalhar no início do marco)
-- Item novo de nível superior: **equação**. Duas células, esquerda e direita, numa moldura de balança com `=` no meio.
-  É montada como uma conta: A, botão `⚖ =`, B.
-- **Mesma operação nos dois lados**: escolher a equação, uma operação (+ − × ÷) e uma célula c. Rust aplica `lado op c`
-  dos dois lados, e as duas reações animam juntas.
-- **Erros**: × 0 → "multiplicar por 0 apaga a equação"; ÷ que não reparte igualmente em algum dos lados.
-- **Resolvida**: um lado é uma única caixa x e o outro é só pontos. O status fica verde com `x = 4` e aparece o botão
-  "Conferir", que faz `[x = 4]` no lado original.
-- **Casos especiais**:
-  - `0 = 0` → "toda x serve";
-  - `0 = 5` → "nenhum x serve".
+## 8. Equações — balança (M12)
+- **Item novo de nível superior: equação.** Dois lados, esquerdo e direito, cada um uma célula, numa moldura de
+  balança com `=` no meio. Só no módulo Álgebra (nos outros: "não disponível neste módulo").
+- **Montar**: A, botão `⚖ =` (tecla `B`), B. A e B são operandos comuns (soltos ou compactos, diferentes). A balança
+  nasce no lugar de A e já fica escolhida. A balança guarda os lados originais (para Conferir).
+- **Mesma operação nos dois lados**, no ritmo da v1 (montar, depois `=`):
+  1. escolher a balança, uma operação (`+ − × ÷`) e uma célula c;
+  2. c sai da cena e uma cópia dela entra em cada lado, que vira uma mãe montada: `2x + 6 − 6 = 14 − 6`;
+  3. `=` avalia os dois lados; as duas reações animam juntas (no passo a passo, avançam juntas). Esc antes do `=`
+     desfaz: os lados voltam e c volta à cena.
 
-  Equações de grau ≥ 2 podem ser montadas e operadas, mas não têm detecção de "resolvida".
+  Cada lado avaliado é uma célula compacta com história: duplo clique num lado abre a história daquele lado.
+  Clicar em qualquer parte da balança a escolhe; arrastar move a balança inteira; Delete apaga com os lados.
+- **Regras** (Rust; erro com a cena inalterada):
+  - só `+ − × ÷` → senão "na balança: só + − × ÷" (também para `xⁿ`, `x =` e oposto);
+  - c pode ter caixas em `+ − ×`; `÷` segue a §4 (c só número, positivo);
+  - `× 0` → "multiplicar por 0 apaga a equação";
+  - `÷` que deixa resto ou não reparte igualmente em algum dos lados → "só divide quando cada parte se reparte
+    igualmente";
+  - os limites da §3 valem em cada lado;
+  - uma balança não é operando de outra conta.
+- **Veredito** (Rust; calculado com os dois lados avaliados, nunca durante a montagem):
+  - resolvida: um lado é exatamente uma caixa `x` e o outro é só pontos (`x = 4` ou `4 = x`) → "x = 4", verde;
+  - sem caixas dos dois lados e iguais → "toda x serve", verde; diferentes → "nenhum x serve", amarelo;
+  - demais casos (inclusive grau ≥ 2): sem veredito.
+
+  O status mostra o veredito da balança escolhida, ou da única balança quando ela é o único item da cena.
+- **Conferir**: botão no status quando a balança escolhida (ou a única) está resolvida. Cria uma balança nova com
+  cópias dos lados originais; cada lado com caixas vira `[x = n]` e é avaliado na hora, com a abertura das caixas
+  animada. A balança nova nasce num lugar livre perto da original e termina com os dois lados iguais: veredito
+  "x = 4 confere", verde. Um lado sem caixas entra como está.
+- **Desenho**: os dois lados como células sem pílula própria; `=` grande entre eles; moldura sólida em volta e um
+  triângulo de apoio embaixo do `=`; pílula da balança embaixo com os valores (`2x + 6 = 14`; montada:
+  `2x + 6 − 6 = 14 − 6`). A balança não inclina: x é desconhecido, não há o que pesar.
+- **Fio**: `SceneDto.equations: [{ id, left, right, x, y, label, topLevel, verdict, checkable }]`; os lados são
+  células com `topLevel: false`. `assemble(eq, op, c)` monta os dois lados; `evaluate(eq)` devolve um roteiro por
+  lado (`reactions: [{ mother, script }]`, que também é a forma de `evaluate` de uma célula comum);
+  `assemble_equation(a, b)` e `check_equation(eq)` são comandos novos.
 
 ## 9. Caixa-mistério (M13; detalhar no início do marco)
 - **O segredo**: cada rodada tem um número s guardado só no Rust e nunca enviado ao front antes de revelar. É

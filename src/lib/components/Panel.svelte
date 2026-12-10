@@ -7,7 +7,7 @@
 
 <aside class="panel">
   <h2>Na cena</h2>
-  {#if app.topLevel.length === 0}
+  {#if app.topLevel.length === 0 && app.scene.equations.length === 0}
     <p class="empty">Nenhuma célula. Use o teclado numérico à esquerda.</p>
   {/if}
   <ul>
@@ -21,6 +21,20 @@
           <span class="label">{cell.label}</span>
           {#if cell.identity}
             <span class="identity">{cell.identity}</span>
+          {/if}
+        </button>
+      </li>
+    {/each}
+    {#each app.scene.equations as eq (eq.id)}
+      <li>
+        <button
+          class:selected={eq.id === app.picked}
+          title="Centralizar"
+          onclick={() => view.centerOn(eq.x, eq.y)}
+        >
+          <span class="label">⚖ {eq.label}</span>
+          {#if eq.verdict}
+            <span class="identity">{eq.verdict.message}</span>
           {/if}
         </button>
       </li>

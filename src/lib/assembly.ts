@@ -51,6 +51,9 @@ export class Assembly {
         case "awaitingNeg":
           await this.assembleNeg(id);
           break;
+        case "awaitingEq":
+          await this.assembleEquation(m.a, id);
+          break;
         case "assembled":
           break;
       }
@@ -66,6 +69,30 @@ export class Assembly {
     });
   }
 
+  /** Botão `⚖ =`: a escolhida vira o lado esquerdo da balança; de novo, desiste. */
+  balance() {
+    this.act(async () => {
+      const m = app.mode;
+      if (m.kind === "picked" && !app.equation(m.a)) app.mode = { kind: "awaitingEq", a: m.a };
+      else if (m.kind === "awaitingEq") app.mode = { kind: "picked", a: m.a };
+    });
+  }
+
+  /** Conferir (ESPEC-v2 §8): balança nova com x substituído nos lados originais, avaliada na hora. */
+  check() {
+    this.act(async () => {
+      const eq = app.checkTarget;
+      if (!eq) return;
+      const before = new Set(app.scene.equations.map((e) => e.id));
+      const scene = await app.run(api.checkEquation(eq.id));
+      const fresh = ok(scene) ? scene.equations.find((e) => !before.has(e.id)) : undefined;
+      if (!fresh) return;
+      app.mode = { kind: "assembled", mother: fresh.id };
+      await this.place(fresh.id);
+      await this.evaluate(fresh.id);
+    });
+  }
+
   neg() {
     this.act(async () => {
       const k = app.mode.kind;
@@ -77,36 +104,41 @@ export class Assembly {
   equals() {
     this.act(async () => {
       const m = app.mode;
-      if (m.kind !== "assembled") return;
-      const before = app.scene.cells;
-      this.view.freeze();
-      app.animating = true;
-      try {
-        // A cena final só é publicada depois da reação, para o painel não adiantar o resultado.
-        const r = await api.evaluate(m.mother);
-        let final = r.scene;
-        if (!ok(final) || !r.script) {
-          await app.run(Promise.resolve(final));
-          return;
-        }
-        // Divisão com resto: a célula resto nasce sobre o quociente; o front a põe ao lado.
-        const rest = final.cells.find((c) => c.topLevel && !before.some((b) => b.id === c.id));
-        const quotient = final.cells.find((c) => c.id === m.mother);
-        if (rest && quotient) {
-          const p = this.view.besidePoint(quotient, rest);
-          final = await api.moveCell(rest.id, p.x, p.y);
-        }
-        await this.view.playReaction(m.mother, before, r.script, final.cells);
-        app.mode = { kind: "idle" };
-        await app.run(Promise.resolve(final));
-      } catch (e) {
-        app.mode = { kind: "idle" };
-        await app.run(Promise.reject(e));
-      } finally {
-        this.view.unfreeze();
-        app.animating = false;
-      }
+      if (m.kind === "assembled") await this.evaluate(m.mother);
     });
+  }
+
+  /** `=`: avalia a mãe (ou os dois lados da balança) e anima as reações juntas. */
+  private async evaluate(mother: number) {
+    const before = app.scene.cells;
+    this.view.freeze();
+    app.animating = true;
+    try {
+      // A cena final só é publicada depois da reação, para o painel não adiantar o resultado.
+      const r = await api.evaluate(mother);
+      let final = r.scene;
+      if (!ok(final) || r.reactions.length === 0) {
+        await app.run(Promise.resolve(final));
+        return;
+      }
+      // Divisão com resto: a célula resto nasce sobre o quociente; o front a põe ao lado.
+      const rest = final.cells.find((c) => c.topLevel && !before.some((b) => b.id === c.id));
+      const quotient = final.cells.find((c) => c.id === mother);
+      if (rest && quotient) {
+        const p = this.view.besidePoint(quotient, rest);
+        final = await api.moveCell(rest.id, p.x, p.y);
+      }
+      await this.view.playReactions(r.reactions, before, final.cells);
+      // A balança continua escolhida: dá para seguir com a próxima operação.
+      app.mode = app.equation(mother) ? { kind: "picked", a: mother } : { kind: "idle" };
+      await app.run(Promise.resolve(final));
+    } catch (e) {
+      app.mode = { kind: "idle" };
+      await app.run(Promise.reject(e));
+    } finally {
+      this.view.unfreeze();
+      app.animating = false;
+    }
   }
 
 
@@ -140,6 +172,7 @@ export class Assembly {
       if (m.kind === "idle" || m.kind === "picked") app.mode = { kind: "picked", a: id };
       else if (m.kind === "awaitingB") await this.assemble(m.a, m.op, id);
       else if (m.kind === "awaitingNeg") await this.assembleNeg(id);
+      else if (m.kind === "awaitingEq") await this.assembleEquation(m.a, id);
     });
   }
 
@@ -169,20 +202,41 @@ export class Assembly {
     await this.settle(await app.run(api.assembleNeg(a)), [a]);
   }
 
+  /** A e B viram uma balança, que já fica escolhida para a próxima operação. */
+  private async assembleEquation(a: number, b: number) {
+    const scene = await app.run(api.assembleEquation(a, b));
+    const eq = ok(scene) ? scene.equations.find((e) => e.left === a) : undefined;
+    if (!eq) {
+      this.view.shake([a, b]);
+      app.mode = { kind: "idle" };
+      return;
+    }
+    app.mode = { kind: "picked", a: eq.id };
+    await this.place(eq.id);
+  }
+
   /**
-   * Depois de montar: acha a mãe recém-nascida e, se ela cobrir outra célula, empurra-a para
-   * o lugar livre mais próximo; em erro, treme os operandos e volta a Ocioso.
+   * Depois de montar: acha a mãe recém-nascida (numa balança, a própria balança) e, se ela
+   * cobrir outra célula, empurra-a para o lugar livre mais próximo; em erro, treme os operandos
+   * e volta a Ocioso.
    */
   private async settle(scene: SceneDto | null, operands: number[]) {
-    const mother = ok(scene)
-      ? scene.cells.find((c) => c.kind === "assembled" && c.children.includes(operands[0]))
-      : undefined;
-    if (!mother) this.view.shake(operands);
-    app.mode = mother ? { kind: "assembled", mother: mother.id } : { kind: "idle" };
-    if (!mother) return;
+    const [a] = operands;
+    const mother = !ok(scene)
+      ? undefined
+      : scene.equations.some((e) => e.id === a)
+        ? a
+        : scene.cells.find((c) => c.kind === "assembled" && c.children.includes(a))?.id;
+    if (mother === undefined) this.view.shake(operands);
+    app.mode = mother !== undefined ? { kind: "assembled", mother } : { kind: "idle" };
+    if (mother !== undefined) await this.place(mother);
+  }
+
+  /** Empurra o item para o lugar livre mais próximo, se ele cobrir outro. */
+  private async place(id: number) {
     await tick();
-    const p = this.view.freeSpot(mother.id);
-    if (p) await app.run(api.moveCell(mother.id, p.x, p.y));
+    const p = this.view.freeSpot(id);
+    if (p) await app.run(api.moveCell(id, p.x, p.y));
   }
 
   /** Ação do usuário: ignorada durante a reação; senão limpa o erro anterior e roda em fila. */

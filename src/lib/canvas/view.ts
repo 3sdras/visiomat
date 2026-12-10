@@ -1,10 +1,11 @@
 import { gsap } from "gsap";
 import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
-import type { CellDto, OpenedDto, Script, Step } from "../types";
+import type { CellDto, EquationDto, OpenedDto, Script, Step } from "../types";
 import { Camera, type View } from "./camera";
 import { GlobArt, detailAt } from "./art";
 import { CellView, type Highlight } from "./cellView";
+import { EquationView } from "./equationView";
 import { BOX, LABEL_SPACE, cellLayout, dots } from "./layout";
 import { Reaction, type RestTarget } from "./reaction";
 import { theme } from "./theme";
@@ -45,7 +46,8 @@ const find = <T extends Step["type"]>(script: Script, type: T) =>
   script.flat().find((s): s is Extract<Step, { type: T }> => s.type === type);
 
 type Gesture =
-  | { kind: "drag"; id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean }
+  /** `side`: lado da balança sob o ponteiro (o duplo clique abre a história dele). */
+  | { kind: "drag"; id: number; side: number | null; sx: number; sy: number; ox: number; oy: number; moved: boolean }
   | { kind: "pan"; sx: number; sy: number; lx: number; ly: number; moved: boolean };
 
 const isTyping = (t: EventTarget | null) =>
@@ -59,8 +61,10 @@ export class SceneView {
   private art: GlobArt | null = null;
   /** Lado da caixa na tela, em px: acompanha a câmera quadro a quadro (zoom semântico). */
   private boxPx = BOX;
-  private views = new Map<number, CellView>();
+  /** Itens de nível superior: células e balanças. */
+  private views = new Map<number, CellView | EquationView>();
   private cells: CellDto[] = [];
+  private equations: EquationDto[] = [];
   private picked: number | null = null;
   private candidates = false;
   private hovered: number | null = null;
@@ -76,8 +80,8 @@ export class SceneView {
   /** Câmera antes de entrar no isolamento. */
   private saved: View | null = null;
   private replaying: { reaction: Reaction; done: () => void } | null = null;
-  /** Reação do `=` em curso (Esc pula para o fim). */
-  private current: Reaction | null = null;
+  /** Reações do `=` em curso, uma por lado numa balança (Esc pula para o fim). */
+  private current: Reaction[] = [];
   private speed = 1;
   private stepping = false;
   /** Filho da célula aberta sob o último pointerdown. */
@@ -140,8 +144,9 @@ export class SceneView {
   }
 
   /** `candidates`: o estado pede um operando; a célula sob o cursor ganha destaque. */
-  render(cells: CellDto[], picked: number | null, candidates: boolean) {
+  render(cells: CellDto[], equations: EquationDto[], picked: number | null, candidates: boolean) {
     this.cells = cells;
+    this.equations = equations;
     this.picked = picked;
     this.candidates = candidates;
     this.sync();
@@ -157,50 +162,72 @@ export class SceneView {
   }
 
   /**
-   * Anima o roteiro sobre a mãe montada (`before` = cena antes do `=`, `after` = cena final)
-   * e, ao terminar, libera a vista para mostrar a cena final.
+   * Anima os roteiros sobre as mães montadas, juntos (os dois lados de uma balança); `before` =
+   * cena antes do `=`, `after` = cena final. Ao terminar, libera a vista para mostrar a cena final.
    */
-  async playReaction(motherId: number, before: CellDto[], script: Script, after: CellDto[]) {
-    const view = this.views.get(motherId);
-    const mother = before.find((c) => c.id === motherId);
-    if (!this.art || !view || !mother) {
-      this.unfreeze();
-      return;
+  async playReactions(list: { mother: number; script: Script }[], before: CellDto[], after: CellDto[]) {
+    const started: { reaction: Reaction; view: CellView }[] = [];
+    for (const { mother: motherId, script } of list) {
+      const view = this.motherView(motherId);
+      const mother = before.find((c) => c.id === motherId);
+      if (!this.art || !view || !mother) continue;
+      const children = before.filter((c) => mother.children.includes(c.id));
+      // Um deslize em curso (balança recém-empurrada pelo Conferir) termina antes de medir a origem.
+      const item = view.container.parent === this.world ? view.container : view.container.parent;
+      if (item) for (const t of gsap.getTweensOf(item)) t.progress(1);
+      const origin = this.world.toLocal(view.container.getGlobalPosition());
+      const restDto = after.find((c) => c.tag !== null && !before.some((b) => b.id === c.id));
+      const rest = restDto && list.length === 1 ? { x: restDto.x - origin.x, y: restDto.y - origin.y } : null;
+      const reaction = new Reaction(
+        this.art,
+        view.snapshot(),
+        children,
+        script,
+        rest,
+        this.textResolution(),
+        detailAt(this.boxPx),
+      );
+      reaction.container.position.copyFrom(origin);
+      view.container.visible = false;
+      this.world.addChild(reaction.container);
+      started.push({ reaction, view });
     }
-    const children = before.filter((c) => mother.children.includes(c.id));
-    const restDto = after.find((c) => c.tag !== null && !before.some((b) => b.id === c.id));
-    const origin = view.container.position;
-    const rest = restDto
-      ? { x: restDto.x - origin.x, y: restDto.y - origin.y }
-      : null;
-    const reaction = new Reaction(
-      this.art,
-      view.snapshot(),
-      children,
-      script,
-      rest,
-      this.textResolution(),
-      detailAt(this.boxPx),
-    );
-    reaction.container.position.copyFrom(origin);
-    view.container.visible = false;
-    this.world.addChild(reaction.container);
-    this.current = reaction;
-    this.prepare(reaction);
+    this.current = started.map((s) => s.reaction);
+    // Passo a passo: a reação mais longa conta os passos; as outras avançam junto.
+    const lead = this.current.reduce<Reaction | null>((a, r) => (a && a.total >= r.total ? a : r), null);
+    for (const r of this.current) {
+      r.setSpeed(this.speed);
+      r.setStepping(this.stepping);
+      if (r === lead) r.onWait = (at) => this.handlers.step(at);
+    }
     try {
-      await reaction.play();
+      await Promise.all(this.current.map((r) => r.play()));
     } finally {
-      this.current = null;
-      reaction.destroy();
-      view.container.visible = true;
+      this.current = [];
+      for (const { reaction, view } of started) {
+        reaction.destroy();
+        view.container.visible = true;
+      }
       this.unfreeze();
     }
   }
 
+  /** Vista da célula `id`: de nível superior ou lado de uma balança. */
+  private motherView(id: number) {
+    const v = this.views.get(id);
+    if (v instanceof CellView) return v;
+    for (const e of this.views.values()) {
+      const side = e instanceof EquationView ? e.side(id) : undefined;
+      if (side) return side;
+    }
+    return undefined;
+  }
+
   /** Mostra a célula aberta no lugar de `anchorId`, com a cena esmaecida. */
   showLevel(anchorId: number, opened: OpenedDto) {
-    const anchor = this.views.get(anchorId);
+    const anchor = this.motherView(anchorId);
     if (!this.art || !this.camera || !anchor) return;
+    const at = this.world.toLocal(anchor.container.getGlobalPosition());
     this.saved ??= this.camera.save();
     this.clearLevel();
     const byId = new Map(opened.children.map((c) => [c.id, c]));
@@ -209,13 +236,13 @@ export class SceneView {
     view.setBoxSize(this.boxPx);
     view.setKnown(opened.known);
     view.update(opened.mother, true, (id) => byId.get(id));
-    view.container.position.copyFrom(anchor.container.position);
+    view.container.position.copyFrom(at);
     view.container.on("pointerdown", (e) => this.onIsoDown(e));
     this.isoLayer.addChild(view.container);
     this.world.addChild(this.isoLayer);
     this.iso = { anchor: anchorId, opened, view };
     this.applyIsolation();
-    this.camera.centerOn(anchor.container.x, anchor.container.y);
+    this.camera.centerOn(at.x, at.y);
   }
 
   exitIsolation() {
@@ -277,9 +304,14 @@ export class SceneView {
   }
 
   private applyIsolation() {
+    const anchor = this.iso?.anchor;
     for (const [id, v] of this.views) {
-      v.container.visible = id !== this.iso?.anchor;
+      v.container.visible = id !== anchor;
       v.container.alpha = this.iso ? DIMMED : 1;
+      if (v instanceof EquationView) {
+        v.left.container.visible = v.side(anchor ?? -1) !== v.left;
+        v.right.container.visible = v.side(anchor ?? -1) !== v.right;
+      }
     }
   }
 
@@ -304,20 +336,20 @@ export class SceneView {
   /** Velocidade das reações; muda também a que estiver tocando. */
   setSpeed(speed: number) {
     this.speed = speed;
-    this.current?.setSpeed(speed);
+    for (const r of this.current) r.setSpeed(speed);
     this.replaying?.reaction.setSpeed(speed);
   }
 
   /** Passo a passo: pausa entre as fases; muda também a reação que estiver tocando. */
   setStepping(on: boolean) {
     this.stepping = on;
-    this.current?.setStepping(on);
+    for (const r of this.current) r.setStepping(on);
     this.replaying?.reaction.setStepping(on);
   }
 
   /** Passo a passo: toca a próxima fase da reação parada. */
   nextStep() {
-    this.current?.next();
+    for (const r of this.current) r.next();
     this.replaying?.reaction.next();
   }
 
@@ -329,7 +361,7 @@ export class SceneView {
 
   /** Esc durante a reação do `=`: vai direto ao resultado. */
   skipReaction() {
-    this.current?.skip();
+    for (const r of this.current) r.skip();
   }
 
   /** Tremida curta de erro nas células envolvidas. */
@@ -432,7 +464,8 @@ export class SceneView {
       seen.add(cell.id);
       let view = this.views.get(cell.id);
       const fresh = !view;
-      if (!view) {
+      if (!(view instanceof CellView)) {
+        view?.destroy();
         view = new CellView(this.art);
         view.setResolution(this.textResolution());
         view.setBoxSize(this.boxPx);
@@ -449,6 +482,28 @@ export class SceneView {
       view.update(cell, cell.id === dragging || glide, lookup);
       if (glide) gsap.to(view.container, { x: cell.x, y: cell.y, duration: 0.35, ease: "power2.out" });
       view.setHighlight(this.highlightOf(cell.id));
+    }
+    for (const eq of this.equations) {
+      seen.add(eq.id);
+      let view = this.views.get(eq.id);
+      const fresh = !view;
+      if (!(view instanceof EquationView)) {
+        view?.destroy();
+        view = new EquationView(this.art);
+        view.setResolution(this.textResolution());
+        view.setBoxSize(this.boxPx);
+        const id = eq.id;
+        view.container.on("pointerdown", (e) => this.onCellDown(id, e));
+        view.container.on("pointerover", () => this.setHovered(id));
+        view.container.on("pointerout", () => this.setHovered(null));
+        this.views.set(id, view);
+        this.world.addChild(view.container);
+      }
+      const glide =
+        !fresh && eq.id !== dragging && (view.container.x !== eq.x || view.container.y !== eq.y);
+      view.update(eq, eq.id === dragging || glide, lookup);
+      if (glide) gsap.to(view.container, { x: eq.x, y: eq.y, duration: 0.35, ease: "power2.out" });
+      view.setHighlight(this.highlightOf(eq.id));
     }
     for (const [id, view] of this.views) {
       if (!seen.has(id)) {
@@ -496,7 +551,8 @@ export class SceneView {
     e.stopPropagation();
     this.world.addChild(view.container);
     const { x: ox, y: oy } = view.container.position;
-    this.gesture = { kind: "drag", id, sx: e.clientX, sy: e.clientY, ox, oy, moved: false };
+    const side = view instanceof EquationView ? view.sideAt(e.global) : null;
+    this.gesture = { kind: "drag", id, side, sx: e.clientX, sy: e.clientY, ox, oy, moved: false };
     this.updateCursor();
   }
 
@@ -546,7 +602,7 @@ export class SceneView {
       return;
     }
     if (!g.moved) {
-      if (this.isDouble(g.id)) this.handlers.open(g.id);
+      if (this.isDouble(g.id)) this.handlers.open(g.side ?? g.id);
       else this.handlers.click(g.id);
       return;
     }

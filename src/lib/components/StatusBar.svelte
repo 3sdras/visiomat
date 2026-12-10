@@ -1,5 +1,8 @@
 <script lang="ts">
+  import type { Assembly } from "$lib/assembly";
   import { app } from "$lib/state.svelte";
+
+  let { assembly }: { assembly: Assembly } = $props();
 
   const status = $derived(app.status);
 </script>
@@ -7,6 +10,9 @@
 <footer class="status {status.level}">
   <span class="dot"></span>
   <span>{status.message || "Pronto"}</span>
+  {#if app.checkTarget && !app.error}
+    <button title="Substituir x nos lados originais da balança" onclick={() => assembly.check()}>Conferir</button>
+  {/if}
 </footer>
 
 <style>
@@ -19,6 +25,21 @@
     font-size: 14px;
     background: var(--panel);
     border-top: 1px solid var(--line);
+  }
+  button {
+    height: 24px;
+    padding: 0 12px;
+    border: 1px solid var(--ok);
+    border-radius: 6px;
+    background: var(--control);
+    color: var(--ok);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover {
+    background: var(--control-hover);
   }
   .dot {
     width: 10px;

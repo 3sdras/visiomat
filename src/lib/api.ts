@@ -17,6 +17,14 @@ export const deleteCells = (ids: number[]) =>
 export const assemble = (a: number, op: OpName, b: number) =>
   invoke<SceneDto>("assemble", { a, op, b });
 
+/** A e B viram os lados de uma balança. */
+export const assembleEquation = (a: number, b: number) =>
+  invoke<SceneDto>("assemble_equation", { a, b });
+
+/** Conferir: balança nova com os lados originais montados como `[x = n]`. */
+export const checkEquation = (equation: number) =>
+  invoke<SceneDto>("check_equation", { equation });
+
 export const assembleNeg = (a: number) => invoke<SceneDto>("assemble_neg", { a });
 
 export const cancelAssembly = (mother: number) =>
@@ -24,5 +32,5 @@ export const cancelAssembly = (mother: number) =>
 
 export const evaluate = (mother: number) => invoke<EvalDto>("evaluate", { mother });
 
-/** `path`: item de nível superior seguido dos filhos abertos dentro dele. */
+/** `mother` pode ser uma balança (um roteiro por lado). `path`: item de nível superior seguido dos filhos abertos dentro dele. */
 export const openCell = (path: number[]) => invoke<OpenDto>("open_cell", { path });

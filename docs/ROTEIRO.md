@@ -22,7 +22,7 @@
 - [x] **M9 — Zoom semântico:** três níveis de detalhe da caixa conforme o tamanho na tela, com transição suave; estrutura de x² por dentro.
 - [x] **M10 — Substituir `x = n`:** animação de `Unpack` (tampa abre, itens saem), abertura em cascata por grau, história e reabertura com os pontos visíveis no zoom.
 - [x] **M11 — Potência:** `aⁿ` de ponta a ponta (cópias nascendo dos pontos do expoente, multiplicações encadeadas), inclusive para números (`2³`).
-- [ ] **M12 — Equações (balança):** detalhar ESPEC-v2 §8 no início; montar, operar dos dois lados, detectar "resolvida", Conferir.
+- [x] **M12 — Equações (balança):** detalhar ESPEC-v2 §8 no início; montar, operar dos dois lados, detectar "resolvida", Conferir.
 - [ ] **M13 — Caixa-mistério:** detalhar ESPEC-v2 §9 no início; segredo só no Rust, desafios por nível, palpite e revelação.
 - [ ] **M14 — Frações I:** detalhar ESPEC-v2 §10 no início; lupa `Refine`/`Coarsen`, desenho em fatias, soma e subtração pelo MMC.
 - [ ] **M15 — Frações II:** divisão sem resto (`7 ÷ 2 = 3½`), simplificar pelo MDC, multiplicação por fração.

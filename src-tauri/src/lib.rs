@@ -22,6 +22,8 @@ pub fn run() {
             commands::assemble_neg,
             commands::cancel_assembly,
             commands::evaluate,
+            commands::assemble_equation,
+            commands::check_equation,
             commands::open_cell,
         ])
         .run(tauri::generate_context!())

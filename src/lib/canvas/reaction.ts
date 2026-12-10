@@ -168,6 +168,8 @@ export class Reaction {
     this.box.w = snap.width;
     this.box.h = snap.height;
     this.label = pill(snap.label, resolution);
+    // Lado de balança: a pílula é a da balança.
+    this.label.c.visible = snap.label !== "";
     for (const l of [this.globLayer, this.frameLayer]) l.eventMode = "none";
     this.container.eventMode = "none";
     this.container.addChild(this.body, this.frameLayer, this.label.c);
@@ -220,6 +222,11 @@ export class Reaction {
     if (!this.tl.paused() || !this.finish) return;
     this.onWait?.(null);
     this.tl.play();
+  }
+
+  /** Quantas fases a reação tem (passo a passo). */
+  get total() {
+    return this.phases.length;
   }
 
   play(): Promise<void> {

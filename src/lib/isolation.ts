@@ -11,7 +11,9 @@ export class Isolation {
     const cell = app.cell(id);
     const k = app.mode.kind;
     if (app.isolation || app.animating || (k !== "idle" && k !== "picked")) return;
-    if (!cell?.topLevel || cell.kind === "assembled") return;
+    // Um lado de balança também abre (ESPEC-v2 §8).
+    const side = app.scene.equations.some((e) => e.left === id || e.right === id);
+    if (!cell || (!cell.topLevel && !side) || cell.kind === "assembled") return;
     app.mode = { kind: "idle" };
     // Célula solta: o Rust responde que não há história; a célula treme.
     void this.enter([], { id, value: cell.value, label: cell.label }).then((opened) => {

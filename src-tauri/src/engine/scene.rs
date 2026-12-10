@@ -7,6 +7,10 @@ use super::poly::Poly;
 use super::q::Q;
 use super::script::{Script, Step};
 
+mod equation;
+
+pub use equation::{Equation, Verdict};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Ok,
@@ -69,6 +73,8 @@ fn known_of(cell: &Cell) -> Option<Known> {
 pub struct Scene {
     module: Module,
     cells: BTreeMap<CellId, Cell>,
+    /// Balanças (ESPEC-v2 §8): itens de nível superior com dois lados; ids no mesmo espaço das células.
+    equations: BTreeMap<CellId, Equation>,
     next_cell: u64,
     next_glob: u64,
 }
@@ -95,7 +101,7 @@ impl Scene {
         self.cells.values()
     }
 
-    /// Itens de nível superior: células que não estão dentro de uma mãe montada.
+    /// Itens de nível superior: células fora de mães montadas e de balanças, depois as balanças.
     pub fn top_level(&self) -> Vec<CellId> {
         let inner: BTreeSet<CellId> = self
             .cells
@@ -105,27 +111,33 @@ impl Scene {
                 _ => None,
             })
             .flatten()
+            .chain(self.equations.values().flat_map(|e| [e.left, e.right]))
             .collect();
         self.cells
             .keys()
             .copied()
             .filter(|id| !inner.contains(id))
+            .chain(self.equations.keys().copied())
             .collect()
     }
 
-    /// Status sem erro (ESPEC §6).
+    /// Status sem erro (ESPEC §6); uma balança sozinha na cena mostra o seu veredito (ESPEC-v2 §8).
     pub fn status(&self) -> Status {
-        let n = self.top_level().len();
-        if n >= 2 {
-            Status {
+        let top = self.top_level();
+        if top.len() >= 2 {
+            return Status {
                 level: Level::Warning,
-                message: format!("{n} valores soltos: não formam uma única expressão"),
-            }
-        } else {
-            Status {
-                level: Level::Ok,
-                message: String::new(),
-            }
+                message: format!("{} valores soltos: não formam uma única expressão", top.len()),
+            };
+        }
+        if let [id] = top[..]
+            && let Some(v) = self.verdict(id)
+        {
+            return v.status();
+        }
+        Status {
+            level: Level::Ok,
+            message: String::new(),
         }
     }
 
@@ -189,6 +201,9 @@ impl Scene {
         if let Some(cell) = self.cells.get_mut(&id) {
             (cell.x, cell.y) = (x, y);
         }
+        if let Some(e) = self.equations.get_mut(&id) {
+            (e.x, e.y) = (x, y);
+        }
         Ok(())
     }
 
@@ -198,18 +213,31 @@ impl Scene {
             self.require_top_level(id)?;
         }
         for id in ids {
-            if let Some(cell) = self.cells.remove(id)
-                && let CellState::Assembled { children, .. } = cell.state
-            {
-                for child in children {
-                    self.cells.remove(&child);
-                }
+            if let Some(e) = self.equations.remove(id) {
+                self.remove_tree(e.left);
+                self.remove_tree(e.right);
             }
+            self.remove_tree(*id);
         }
         Ok(())
     }
 
+    /// Remove a célula e, se for mãe montada, os filhos.
+    fn remove_tree(&mut self, id: CellId) {
+        if let Some(cell) = self.cells.remove(&id)
+            && let CellState::Assembled { children, .. } = cell.state
+        {
+            for child in children {
+                self.remove_tree(child);
+            }
+        }
+    }
+
+    /// `a` pode ser uma balança: monta a mesma operação nos dois lados (ESPEC-v2 §8).
     pub fn assemble(&mut self, a: CellId, op: Op, b: CellId) -> Result<CellId, String> {
+        if self.equations.contains_key(&a) {
+            return self.assemble_sides(a, op, b);
+        }
         if a == b {
             return Err(ERR_SAME_CELL.into());
         }
@@ -221,6 +249,9 @@ impl Scene {
     }
 
     pub fn assemble_neg(&mut self, a: CellId) -> Result<CellId, String> {
+        if self.equations.contains_key(&a) {
+            return Err(equation::ERR_EQ_OP.into());
+        }
         let ca = self.operand(a)?;
         let expr = compose(None, ca, None);
         let (x, y) = (ca.x, ca.y);
@@ -229,6 +260,9 @@ impl Scene {
 
     /// Desfaz a mãe; os filhos voltam a ser itens de nível superior.
     pub fn cancel_assembly(&mut self, mother: CellId) -> Result<(), String> {
+        if self.equations.contains_key(&mother) {
+            return self.cancel_sides(mother);
+        }
         self.assembled(mother)?;
         self.cells.remove(&mother);
         Ok(())
@@ -238,7 +272,10 @@ impl Scene {
     /// e desce pelos filhos guardados na história (abertura recursiva).
     pub fn open(&self, path: &[CellId]) -> Result<Opened, String> {
         let (&first, rest) = path.split_first().ok_or(ERR_BAD_PATH)?;
-        self.require_top_level(first)?;
+        // Um lado de balança também abre (a história daquele lado).
+        if !self.is_side(first) {
+            self.require_top_level(first)?;
+        }
         let mut cell = &self.cells[&first];
         let mut known = known_of(cell);
         for id in rest {
@@ -355,7 +392,7 @@ impl Scene {
     }
 
     fn require_top_level(&self, id: CellId) -> Result<(), String> {
-        if !self.cells.contains_key(&id) {
+        if !self.cells.contains_key(&id) && !self.equations.contains_key(&id) {
             return Err(ERR_NO_CELL.into());
         }
         if self.top_level().contains(&id) {
@@ -367,6 +404,9 @@ impl Scene {
 
     /// Só células de nível superior soltas ou compactas são operandos (ESPEC §5).
     fn operand(&self, id: CellId) -> Result<&Cell, String> {
+        if self.equations.contains_key(&id) {
+            return Err(ERR_NOT_OPERAND.into());
+        }
         let cell = self.cells.get(&id).ok_or(ERR_NO_CELL)?;
         let free =
             self.top_level().contains(&id) && !matches!(cell.state, CellState::Assembled { .. });

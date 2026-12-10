@@ -44,6 +44,7 @@
     else if (k in OP_KEYS) assembly.op(OP_KEYS[k]);
     else if (app.scene.module === "algebra" && (k === "x" || k === "X")) assembly.newVar();
     else if (app.scene.module === "algebra" && k in ALGEBRA_OPS) assembly.op(ALGEBRA_OPS[k]);
+    else if (app.scene.module === "algebra" && (k === "b" || k === "B")) assembly.balance();
     else if (k === "Enter" || k === "=") assembly.equals();
     else if (k === "Escape") {
       if (app.animating) view.skipReaction();
@@ -61,7 +62,7 @@
   <Toolbar {view} {assembly} />
   <Canvas {view} {isolation} />
   <Panel {view} />
-  <StatusBar />
+  <StatusBar {assembly} />
 </div>
 
 <style>

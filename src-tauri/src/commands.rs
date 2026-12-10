@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use tauri::State;
 
-use crate::dto::{EvalDto, LevelDto, ModuleDto, OpDto, OpenDto, SceneDto, StatusDto};
+use crate::dto::{EvalDto, LevelDto, ModuleDto, OpDto, OpenDto, ReactionDto, SceneDto, StatusDto};
 use crate::engine::cell::CellId;
 use crate::engine::ops::Module;
 use crate::engine::scene::Scene;
@@ -102,20 +102,39 @@ pub fn cancel_assembly(state: State<'_, SceneState>, mother: u64) -> SceneDto {
 }
 
 #[tauri::command]
+pub fn assemble_equation(state: State<'_, SceneState>, a: u64, b: u64) -> SceneDto {
+    with_scene(state, |s| s.assemble_equation(CellId(a), CellId(b)))
+}
+
+#[tauri::command]
+pub fn check_equation(state: State<'_, SceneState>, equation: u64) -> SceneDto {
+    with_scene(state, |s| s.check_equation(CellId(equation)))
+}
+
+#[tauri::command]
 pub fn evaluate(state: State<'_, SceneState>, mother: u64) -> EvalDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
     evaluate_dto(ws.scene(), CellId(mother))
 }
 
+/// `mother` pode ser uma balança: um roteiro por lado montado.
 pub fn evaluate_dto(scene: &mut Scene, mother: CellId) -> EvalDto {
-    match scene.evaluate(mother) {
-        Ok(script) => EvalDto {
+    let result = if scene.equation(mother).is_some() {
+        scene.evaluate_equation(mother)
+    } else {
+        scene.evaluate(mother).map(|script| vec![(mother, script)])
+    };
+    match result {
+        Ok(list) => EvalDto {
             scene: respond(scene, Ok::<(), String>(())),
-            script: Some(script),
+            reactions: list
+                .into_iter()
+                .map(|(m, script)| ReactionDto { mother: m.0, script })
+                .collect(),
         },
         Err(e) => EvalDto {
             scene: respond(scene, Err::<(), String>(e)),
-            script: None,
+            reactions: vec![],
         },
     }
 }
@@ -349,7 +368,9 @@ mod tests {
         let dto = evaluate_dto(&mut s, m);
         assert_eq!(dto.scene.status.level, LevelDto::Ok);
         assert_eq!(dto.scene.cells[0].label, "1 + (−1) = 0");
-        let json = serde_json::to_value(&dto.script).unwrap();
+        assert_eq!(dto.reactions.len(), 1);
+        assert_eq!(dto.reactions[0].mother, m.0);
+        let json = serde_json::to_value(&dto.reactions[0].script).unwrap();
         let expected = serde_json::json!([
             [{ "type": "wrap", "mother": m.0, "children": [a.0, b.0] }],
             [{ "type": "merge", "globs": [2], "into": a.0 }],
@@ -360,7 +381,39 @@ mod tests {
 
         let dto = evaluate_dto(&mut s, m);
         assert_eq!(dto.scene.status.level, LevelDto::Error);
-        assert_eq!(dto.script, None);
+        assert!(dto.reactions.is_empty());
+    }
+
+    #[test]
+    fn equation_reaches_the_front_with_one_reaction_per_side() {
+        let mut ws = Workspace::default();
+        let s = ws.set_module(Module::Algebra);
+        let x = s.create_var(0.0, 0.0).unwrap();
+        let five = s.create_cell(5, 0.0, 0.0).unwrap();
+        let eq = s.assemble_equation(x, five).unwrap();
+        let three = s.create_cell(3, 0.0, 0.0).unwrap();
+        s.assemble(eq, OpDto::Add.into(), three).unwrap();
+        let dto = respond(s, Ok::<(), String>(()));
+        let e = &dto.equations[0];
+        assert_eq!((e.id, e.label.as_str(), e.top_level), (eq.0, "x + 3 = 5 + 3", true));
+        assert_eq!((e.verdict.clone(), e.checkable), (None, false));
+        assert!(dto.cells.iter().all(|c| !c.top_level));
+
+        let r = evaluate_dto(s, eq);
+        let mothers: Vec<u64> = r.reactions.iter().map(|x| x.mother).collect();
+        assert_eq!(mothers, vec![e.left, e.right]);
+        let e = &r.scene.equations[0];
+        assert_eq!(e.label, "x + 3 = 8");
+        assert_eq!(e.verdict, None);
+
+        let s = ws.scene();
+        let three = s.create_cell(3, 0.0, 0.0).unwrap();
+        s.assemble(eq, OpDto::Sub.into(), three).unwrap();
+        let r = evaluate_dto(s, eq);
+        let e = &r.scene.equations[0];
+        let ok = StatusDto { level: LevelDto::Ok, message: "x = 5".into() };
+        assert_eq!((e.verdict.clone(), e.checkable), (Some(ok.clone()), true));
+        assert_eq!(r.scene.status, ok);
     }
 
     /// (1 + 7) × 2 avaliado em dois passos; devolve (cena, 16, 8, roteiro do ×).

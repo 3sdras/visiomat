@@ -1,4 +1,4 @@
-import type { CellDto, Level, Module, OpenedDto, OpName, SceneDto, StatusDto } from "./types";
+import type { CellDto, EquationDto, Level, Module, OpenedDto, OpName, SceneDto, StatusDto } from "./types";
 
 export type Tool = "select" | "zoom";
 
@@ -29,6 +29,9 @@ export type Mode =
   | { kind: "picked"; a: number }
   | { kind: "awaitingB"; a: number; op: OpName }
   | { kind: "awaitingNeg" }
+  /** A escolhida, botão `⚖ =`: falta o lado direito da balança. */
+  | { kind: "awaitingEq"; a: number }
+  /** `mother` pode ser uma balança com os dois lados montados. */
   | { kind: "assembled"; mother: number };
 
 export const OP_SYMBOL: Record<OpName, string> = {
@@ -56,7 +59,12 @@ export interface UiStatus {
 
 /** Espelho do estado do Rust mais o estado puramente visual da UI. */
 class AppState {
-  scene = $state.raw<SceneDto>({ module: savedModule(), cells: [], status: { level: "ok", message: "" } });
+  scene = $state.raw<SceneDto>({
+    module: savedModule(),
+    cells: [],
+    equations: [],
+    status: { level: "ok", message: "" },
+  });
   mode = $state.raw<Mode>({ kind: "idle" });
   /** Último erro de regra; vale até a próxima ação do usuário. */
   error = $state.raw<StatusDto | null>(null);
@@ -72,10 +80,25 @@ class AppState {
   /** Montar, criar e apagar ficam bloqueados durante a reação e no isolamento. */
   locked = $derived(this.animating || this.isolation !== null);
   topLevel = $derived(this.scene.cells.filter((c) => c.topLevel));
-  /** Célula escolhida como A, se houver. */
+  /** Célula (ou balança) escolhida como A, se houver. */
   picked = $derived(
-    this.mode.kind === "picked" || this.mode.kind === "awaitingB" ? this.mode.a : null,
+    this.mode.kind === "picked" || this.mode.kind === "awaitingB" || this.mode.kind === "awaitingEq"
+      ? this.mode.a
+      : null,
   );
+  /** Balança cujo Conferir está à mão: a escolhida, ou a única coisa na cena (ESPEC-v2 §8). */
+  checkTarget = $derived.by((): EquationDto | null => {
+    if (this.locked) return null;
+    const m = this.mode;
+    const only = this.topLevel.length === 0 && this.scene.equations.length === 1;
+    const eq =
+      m.kind === "picked"
+        ? this.equation(m.a)
+        : m.kind === "idle" && only
+          ? this.scene.equations[0]
+          : undefined;
+    return eq?.checkable ? eq : null;
+  });
   status = $derived.by((): UiStatus => {
     if (this.error) return this.error;
     const iso = this.isolation?.at(-1);
@@ -90,15 +113,23 @@ class AppState {
     const m = this.mode;
     const value = (id: number) => this.cell(id)?.value ?? "?";
     switch (m.kind) {
-      case "picked":
+      case "picked": {
+        const eq = this.equation(m.a);
+        if (eq) return eq.verdict ?? { level: "info", message: `${eq.label} — escolha + − × ÷` };
         return { level: "info", message: `${value(m.a)} _` };
-      case "awaitingB":
+      }
+      case "awaitingB": {
+        const eq = this.equation(m.a);
+        if (eq) return { level: "info", message: `${eq.label} — ${OP_SYMBOL[m.op]} _ dos dois lados` };
         if (m.op === "subst") return { level: "info", message: `${value(m.a)} [x = _]` };
         return { level: "info", message: `${value(m.a)} ${OP_SYMBOL[m.op]} _` };
+      }
       case "awaitingNeg":
         return { level: "info", message: "−_" };
+      case "awaitingEq":
+        return { level: "info", message: `${value(m.a)} = _` };
       case "assembled": {
-        const label = this.cell(m.mother)?.label ?? "";
+        const label = this.cell(m.mother)?.label ?? this.equation(m.mother)?.label ?? "";
         if (this.step) {
           const { n, total } = this.step;
           return { level: "info", message: `${label} — passo ${n} de ${total}: Espaço avança, Esc pula` };
@@ -134,6 +165,10 @@ class AppState {
 
   cell(id: number): CellDto | undefined {
     return this.scene.cells.find((c) => c.id === id);
+  }
+
+  equation(id: number): EquationDto | undefined {
+    return this.scene.equations.find((e) => e.id === id);
   }
 
   /** Aplica a resposta de um comando: a cena do Rust substitui a atual. */

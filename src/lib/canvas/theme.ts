@@ -1,6 +1,8 @@
 export const theme = {
   background: 0x0e1117,
   cellFill: 0x1a2130,
+  /** Fundo da balança, entre a cena e as células dos lados. */
+  balanceFill: 0x141a25,
   cellStroke: 0x5a6a8a,
   selected: 0xffd54a,
   candidate: 0x9ec5ff,

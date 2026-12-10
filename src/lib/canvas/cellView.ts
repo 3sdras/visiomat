@@ -61,6 +61,8 @@ export class CellView {
   constructor(
     private art: GlobArt,
     interactive = true,
+    /** Lado de balança: sem pílula própria (a balança tem a sua). */
+    private labeled = true,
   ) {
     this.container.eventMode = interactive ? "static" : "none";
     this.container.cursor = "pointer";
@@ -83,12 +85,13 @@ export class CellView {
 
   /** Largura ocupada, incluindo a pílula do rótulo. */
   get footprint() {
-    return Math.max(this.width, this.label.width + 20);
+    return this.labeled ? Math.max(this.width, this.label.width + 20) : this.width;
   }
 
   update(cell: CellDto, keepPosition: boolean, lookup: Lookup) {
     if (!keepPosition) this.container.position.set(cell.x, cell.y);
-    this.label.text = cell.label;
+    this.label.text = this.labeled ? cell.label : "";
+    this.label.visible = this.pill.visible = this.labeled;
     this.tagText.text = cell.tag ?? "";
     this.tagText.visible = this.tagPill.visible = cell.tag !== null;
     if (cell.kind === "assembled") this.updateMother(cell, lookup);
