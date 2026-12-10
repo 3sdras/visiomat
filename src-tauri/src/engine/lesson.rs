@@ -9,6 +9,11 @@ use super::q::Q;
 const ERR_RANGE: &str = "use frações entre um pedaço e 3 inteiros";
 const ERR_WHOLE: &str = "divida por um inteiro de 2 a 10";
 const ERR_LCD: &str = "o denominador comum passa de 24";
+const ERR_SIGNS: &str = "use números de −1 a −5";
+const ERR_DECIMAL: &str = "use um decimal de 0,1 a 1,5";
+/// Maior número do tema menos com menos; maior decimal (em décimos) do tema 0,7² (ESPEC-v4 §7).
+const MAX_SIGNED: u32 = 5;
+const MAX_TENTHS: u32 = 15;
 /// Maior denominador e quantos inteiros cabem num número (ESPEC-v4 §4).
 const MAX_DEN: u8 = 10;
 const MAX_WHOLES: u32 = 3;
@@ -18,6 +23,10 @@ pub enum Topic {
     FractionOfFraction,
     DivideByWhole,
     DivideByFraction,
+    /// (−a) × (−b) (ESPEC-v4 §7.1).
+    MinusTimesMinus,
+    /// (a/10)² (ESPEC-v4 §7.2).
+    DecimalSquare,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -64,6 +73,9 @@ pub enum Tone {
     Both,
     /// Parte de uma cópia.
     Part,
+    /// Um positivo e um negativo (menos com menos), nas cores dos glóbulos.
+    Pos,
+    Neg,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -131,7 +143,199 @@ pub fn build(topic: Topic, a: Frac, b: Frac) -> Result<Lesson, String> {
             check(b, 1)?;
             strips(a, b)
         }
+        Topic::MinusTimesMinus => {
+            let ok = |f: Frac| f.d == 1 && (1..=MAX_SIGNED).contains(&f.n);
+            if !ok(a) || !ok(b) {
+                return Err(ERR_SIGNS.into());
+            }
+            Ok(signs(a.n, b.n))
+        }
+        Topic::DecimalSquare => {
+            if a.d != 10 || !(1..=MAX_TENTHS).contains(&a.n) {
+                return Err(ERR_DECIMAL.into());
+            }
+            Ok(decimal_square(a.n))
+        }
     }
+}
+
+/// Menos com menos (ESPEC-v4 §7.1): em cima os positivos, embaixo os negativos; cada cópia de −n é
+/// uma faixa de n. Tirar m vezes −n do zero (escrito em pares + e −) deixa n·m positivos.
+fn signs(n: u32, m: u32) -> Lesson {
+    let nm = n * m;
+    let row = |y: u32, tone: Tone| -> Vec<Unit> {
+        (0..m)
+            .map(|x| Unit {
+                x,
+                y,
+                strip: true,
+                cols: n as u8,
+                rows: 1,
+                cells: vec![tone; n as usize],
+                numbers: vec![0; n as usize],
+            })
+            .collect()
+    };
+    let brace = |y: u32, from: u32, to: u32, text: String| Brace {
+        axis: Axis::X,
+        line: y,
+        from,
+        to,
+        after: y == 1,
+        text,
+    };
+    let copies = |text: &dyn Fn(u32) -> String| -> Vec<Brace> {
+        (0..m).map(|k| brace(1, k * n, (k + 1) * n, text(k))).collect()
+    };
+    let times = if m == 1 { "1 vez".to_string() } else { format!("{m} vezes") };
+    let pairs = if nm == 1 { "1 par".to_string() } else { format!("{nm} pares") };
+    let title = format!("−{n} × (−{m})");
+    let mut steps = Vec::new();
+
+    steps.push(LessonStep {
+        caption: format!("Vermelho é negativo. −{n} × {m} é juntar {times} −{n}: dá −{nm}."),
+        picture: Picture {
+            units: row(1, Tone::Neg),
+            braces: copies(&|_| format!("−{n}")),
+        },
+    });
+    steps.push(LessonStep {
+        caption: format!(
+            "E {title}? O sinal de menos no {m} pede o contrário de juntar: tirar {times} −{n}. Mas começamos do zero, sem nada para tirar."
+        ),
+        picture: Picture {
+            units: row(1, Tone::Empty),
+            braces: vec![brace(1, 0, nm, "0".into())],
+        },
+    });
+    steps.push(LessonStep {
+        caption: format!(
+            "Um positivo (azul) e um negativo juntos valem 0. Então escrevemos o zero como {pairs}: continua valendo 0."
+        ),
+        picture: Picture {
+            units: [row(0, Tone::Pos), row(1, Tone::Neg)].concat(),
+            braces: vec![brace(0, 0, nm, format!("+{nm}")), brace(1, 0, nm, format!("−{nm}"))],
+        },
+    });
+    steps.push(LessonStep {
+        caption: format!("Agora dá para tirar {times} −{n}."),
+        picture: Picture {
+            units: [row(0, Tone::Pos), row(1, Tone::Empty)].concat(),
+            braces: [vec![brace(0, 0, nm, format!("+{nm}"))], copies(&|_| format!("tira −{n}"))].concat(),
+        },
+    });
+    steps.push(LessonStep {
+        caption: format!(
+            "Sobram {nm} positivos: {title} = +{nm}. Tirar negativos é o mesmo que ganhar positivos."
+        ),
+        picture: Picture {
+            units: row(0, Tone::Pos),
+            braces: vec![brace(0, 0, nm, format!("+{nm}"))],
+        },
+    });
+    Lesson { title, steps }
+}
+
+/// 0,7² (ESPEC-v4 §7.2): o inteiro em 10 × 10; o decimal são k colunas da primeira linha de
+/// inteiros; o quadrado, k colunas por k linhas, cada quadradinho 0,01.
+fn decimal_square(k: u32) -> Lesson {
+    let x = decimal(k, 1);
+    let sq = k * k;
+    let wholes = k.div_ceil(10);
+    let brace_x = Brace {
+        axis: Axis::X,
+        line: 0,
+        from: 0,
+        to: k,
+        after: false,
+        text: x.clone(),
+    };
+    let brace_y = Brace {
+        axis: Axis::Y,
+        line: 0,
+        from: 0,
+        to: k,
+        after: false,
+        text: x.clone(),
+    };
+    // O decimal: k colunas do primeiro inteiro de altura; o quadrado: k colunas por k linhas.
+    let tone = |c: u32, r: u32| match (c < k, r < k, r < 10) {
+        (false, ..) => Tone::Empty,
+        (true, true, _) => Tone::Both,
+        (true, false, true) => Tone::A,
+        (true, false, false) => Tone::Empty,
+    };
+    let first = |c: u32, _: u32| if c < k { Tone::A } else { Tone::Empty };
+    let none = |_: u32, _: u32| 0;
+    let product = |c: u32, r: u32| if c < k && r < k { r * k + c + 1 } else { 0 };
+    let title = format!("{x}²");
+    let mut steps = Vec::new();
+
+    let caption = if k <= 10 {
+        format!("{x} são {}: o inteiro é um quadrado cortado em 10 colunas; pintamos {k}.", count(k, 10))
+    } else {
+        format!("{x} são {}: cada inteiro é um quadrado cortado em 10 colunas; pintamos {k}, mais de um inteiro.", count(k, 10))
+    };
+    steps.push(LessonStep {
+        caption,
+        picture: Picture {
+            units: squares(wholes, 1, 10, 1, first, none),
+            braces: vec![brace_x.clone()],
+        },
+    });
+
+    let more = if k > 10 { " (passa de um inteiro: entra mais um quadrado embaixo)" } else { "" };
+    steps.push(LessonStep {
+        caption: format!(
+            "{title} = {x} × {x}: pegamos {x} do que está pintado. Cortamos também em 10 linhas e ficamos com {k}{more}."
+        ),
+        picture: Picture {
+            units: squares(wholes, wholes, 10, 10, tone, none),
+            braces: vec![brace_x.clone(), brace_y.clone()],
+        },
+    });
+
+    steps.push(LessonStep {
+        caption: format!(
+            "O inteiro ficou com 10 × 10 = 100 quadradinhos: cada um é 1/100 = 0,01. Os verdes são {k} × {k} = {sq}."
+        ),
+        picture: Picture {
+            units: squares(wholes, wholes, 10, 10, tone, product),
+            braces: vec![brace_x.clone(), brace_y.clone()],
+        },
+    });
+
+    let result = decimal(sq, 2);
+    let caption = match k.cmp(&10) {
+        std::cmp::Ordering::Less => format!(
+            "{title} = {sq}/100 = {result}. {x} era toda a parte pintada ({} quadradinhos); {title} é só {x} dela: multiplicar por menos que 1 diminui.",
+            10 * k
+        ),
+        std::cmp::Ordering::Equal => format!("{title} = 100/100 = 1: multiplicar por 1 não muda nada."),
+        std::cmp::Ordering::Greater => format!(
+            "{title} = {sq}/100 = {result}. {x} são {} quadradinhos; {title} pega mais de um inteiro de altura: multiplicar por mais que 1 aumenta.",
+            10 * k
+        ),
+    };
+    steps.push(LessonStep {
+        caption,
+        picture: Picture {
+            units: squares(wholes, wholes, 10, 10, tone, product),
+            braces: vec![brace_x, brace_y],
+        },
+    });
+    Lesson { title, steps }
+}
+
+/// `n` com `places` casas, vírgula e sem zeros à direita: 7, 1 → `0,7`; 49, 2 → `0,49`; 100, 2 → `1`.
+fn decimal(n: u32, places: u32) -> String {
+    let unit = 10u32.pow(places);
+    let (int, frac) = (n / unit, n % unit);
+    if frac == 0 {
+        return int.to_string();
+    }
+    let digits = format!("{frac:0width$}", width = places as usize);
+    format!("{int},{}", digits.trim_end_matches('0'))
 }
 
 fn check(f: Frac, min_den: u8) -> Result<(), String> {
@@ -595,5 +799,53 @@ mod tests {
         );
         assert_eq!(build(Topic::FractionOfFraction, f(0, 4), f(1, 2)), Err(ERR_RANGE.into()));
         assert_eq!(build(Topic::DivideByFraction, f(13, 4), f(1, 2)), Err(ERR_RANGE.into()));
+        assert_eq!(build(Topic::MinusTimesMinus, f(6, 1), f(2, 1)), Err(ERR_SIGNS.into()));
+        assert_eq!(build(Topic::MinusTimesMinus, f(3, 2), f(2, 1)), Err(ERR_SIGNS.into()));
+        assert_eq!(build(Topic::DecimalSquare, f(16, 10), f(1, 1)), Err(ERR_DECIMAL.into()));
+        assert_eq!(build(Topic::DecimalSquare, f(7, 4), f(1, 1)), Err(ERR_DECIMAL.into()));
+    }
+
+    #[test]
+    fn minus_times_minus() {
+        let l = build(Topic::MinusTimesMinus, f(3, 1), f(2, 1)).unwrap();
+        assert_eq!(l.title, "−3 × (−2)");
+        assert_eq!(l.steps.len(), 5);
+        // O zero em pares: tantos positivos quanto negativos.
+        let pairs = &l.steps[2].picture;
+        assert_eq!((tones(pairs, Tone::Pos), tones(pairs, Tone::Neg)), (6, 6));
+        let end = &last(&l).picture;
+        assert_eq!((tones(end, Tone::Pos), tones(end, Tone::Neg)), (6, 0));
+        assert!(last(&l).caption.contains("−3 × (−2) = +6"));
+        for n in 1..=MAX_SIGNED {
+            for m in 1..=MAX_SIGNED {
+                let l = build(Topic::MinusTimesMinus, f(n, 1), f(m, 1)).unwrap();
+                assert_eq!(tones(&last(&l).picture, Tone::Pos) as u32, n * m);
+                for step in &l.steps {
+                    for u in &step.picture.units {
+                        assert_eq!(u.cells.len(), usize::from(u.cols) * usize::from(u.rows));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn decimal_square() {
+        let l = build(Topic::DecimalSquare, f(7, 10), f(1, 1)).unwrap();
+        assert_eq!(l.title, "0,7²");
+        let end = &last(&l).picture;
+        assert_eq!((tones(end, Tone::Both), tones(end, Tone::A)), (49, 21));
+        assert!(last(&l).caption.starts_with("0,7² = 49/100 = 0,49."));
+        let l = build(Topic::DecimalSquare, f(15, 10), f(1, 1)).unwrap();
+        assert_eq!(last(&l).picture.units.len(), 4);
+        assert!(last(&l).caption.starts_with("1,5² = 225/100 = 2,25."));
+        assert_eq!(build(Topic::DecimalSquare, f(10, 10), f(1, 1)).unwrap().title, "1²");
+        for k in 1..=MAX_TENTHS {
+            let l = build(Topic::DecimalSquare, f(k, 10), f(1, 1)).unwrap();
+            let end = &last(&l).picture;
+            assert_eq!(tones(end, Tone::Both) as u32, k * k);
+            assert_eq!(numbers(end), (1..=k * k).collect::<Vec<_>>());
+        }
+        assert_eq!((decimal(4, 2), decimal(10, 2), decimal(225, 2), decimal(10, 1)), ("0,04".into(), "0,1".into(), "2,25".into(), "1".into()));
     }
 }

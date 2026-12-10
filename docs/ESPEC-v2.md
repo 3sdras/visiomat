@@ -273,7 +273,7 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
 
 ### 10.2 M15 — divisão sem resto, Simplificar, multiplicação por fração
 - **Divisão sem resto** (só no módulo; Inteiros segue com resto): o divisor é um inteiro positivo, só de pontos
-  inteiros → senão "por enquanto, divida por um número inteiro" (0 e negativo: os erros de sempre). O dividendo pode
+  inteiros → senão "por enquanto, divida por um número inteiro" (superado no M19: ESPEC-v4 §6.1) (0 e negativo: os erros de sempre). O dividendo pode
   ter peças e ser negativo. Roteiro com os passos que já existem: `MakeGroups` (b grupos), rodadas de inteiros; a
   sobra (< b) passa pela lupa em peças de 1/b e entra na fila desse tamanho; depois cada tamanho de peça, do maior
   para o menor, em rodadas, e a sobra de 1/p vira peças de 1/(p·b). Nada sobra; o grupo 0 é o resultado (`Collapse`),

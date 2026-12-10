@@ -402,6 +402,8 @@ pub enum TopicDto {
     FractionOfFraction,
     DivideByWhole,
     DivideByFraction,
+    MinusTimesMinus,
+    DecimalSquare,
 }
 
 impl From<TopicDto> for Topic {
@@ -410,6 +412,8 @@ impl From<TopicDto> for Topic {
             TopicDto::FractionOfFraction => Topic::FractionOfFraction,
             TopicDto::DivideByWhole => Topic::DivideByWhole,
             TopicDto::DivideByFraction => Topic::DivideByFraction,
+            TopicDto::MinusTimesMinus => Topic::MinusTimesMinus,
+            TopicDto::DecimalSquare => Topic::DecimalSquare,
         }
     }
 }

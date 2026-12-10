@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use super::expr::{Expr, Op};
+use super::ops::mixed;
 use super::poly::{Degree, Poly};
 use super::q::Q;
 use super::script::Script;
@@ -56,7 +57,8 @@ pub struct History {
     pub op: Option<Op>,
     pub children: Vec<CellSnapshot>,
     pub script: Script,
-    /// Resultado como as peças o mostram (módulo Frações): `15/12`, não `5/4` (ESPEC-v3 §6).
+    /// Resultado como as peças o mostram (módulo Frações): `15/12 = 1 e 3/12`, não `5/4` (ESPEC-v3
+    /// §6, ESPEC-v4 §6).
     pub pieces: Option<String>,
 }
 
@@ -82,6 +84,12 @@ impl Cell {
     pub fn label(&self) -> String {
         let expr = self.expr.ungrouped();
         let CellState::Evaluated { history } = &self.state else {
+            // Peças criadas que passam de um inteiro: `6/4 = 1 e 2/4` (ESPEC-v4 §6).
+            if let Expr::Pieces(n, d) = expr
+                && let Some(m) = mixed(*n, u64::from(*d))
+            {
+                return format!("{expr} = {m}");
+            }
             return expr.to_string();
         };
         match division_with_remainder(history, &self.value) {

@@ -79,6 +79,14 @@ pub enum Step {
         #[serde(skip_serializing_if = "Option::is_none")]
         caption: Option<String>,
     },
+    /// ÷ por fração (ESPEC-v4 §6): `ruler` são as peças do divisor (M, todas de 1/d); cada grupo
+    /// `(peças, criados, parts)` é um pedaço do dividendo medido por ele: M peças viram um inteiro
+    /// (`parts` 1); a sobra r < M vira r peças de 1/M (`parts` = M). Os criados vão para a mãe.
+    Measure {
+        into: CellId,
+        ruler: Vec<GlobId>,
+        groups: Vec<(Vec<GlobId>, Vec<GlobId>, u8)>,
+    },
     /// Juntar e Simplificar: cada grupo de k peças iguais de 1/p (k divisor de p) vira uma peça de
     /// 1/(p/k); k = p dá o ponto inteiro.
     Coarsen {

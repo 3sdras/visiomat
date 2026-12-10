@@ -6,7 +6,6 @@ use crate::engine::cell::GlobId;
 
 pub const ERR_PARTS: &str = "pedaço pequeno demais (máximo 1/24)";
 pub const ERR_LCD: &str = "o denominador comum passa de 24";
-pub const ERR_DIV_FRACTION: &str = "por enquanto, divida por um número inteiro";
 pub const ERR_SIMPLE: &str = "já está simplificada";
 pub const ERR_NOTHING_TO_SPLIT: &str = "nada para repartir";
 pub const ERR_NOTHING_TO_JOIN: &str = "não há peças para formar um inteiro";
@@ -185,7 +184,22 @@ impl Scene {
                     return Err(ops::ERR_TOO_BIG.into());
                 }
             }
-            Op::Div if pieces(b) => return Err(ERR_DIV_FRACTION.into()),
+            // ÷ por fração (ESPEC-v4 §6): mesmo denominador comum da soma; ensaia a medida
+            // (sobra em peças menores que 1/24). Zero e negativo ficam para `compute`.
+            Op::Div if pieces(b) => {
+                let parts = ops::common_parts(a.globs.iter().chain(&b.globs));
+                if parts > u64::from(ops::MAX_PARTS) {
+                    return Err(ERR_LCD.into());
+                }
+                let count: u64 = a.globs.iter().map(|g| parts / u64::from(g.parts)).sum();
+                if count > ops::MAX_ITEMS {
+                    return Err(ops::ERR_TOO_BIG.into());
+                }
+                if b.globs.iter().all(|g| g.sign == Sign::Pos) {
+                    let mut scratch = self.next_glob;
+                    ops::script_measure(a.id, a, b, &mut scratch)?;
+                }
+            }
             // Divisor positivo: ensaia a repartição (peça menor que 1/24, itens demais). Zero e
             // negativo ficam para `compute`.
             Op::Div if !b.globs.is_empty() && b.globs.iter().all(|g| g.sign == Sign::Pos) => {
@@ -391,12 +405,16 @@ mod tests {
         let seventh = pieces(&mut s, 1, 7);
         let fifth2 = pieces(&mut s, 1, 5);
         let five = s.create_cell(5, 0.0, 0.0).unwrap();
+        let ninth = pieces(&mut s, 1, 9);
+        // 1/2 ÷ 25/12: a sobra viraria peças de 1/25.
+        let big_twelfths = pieces(&mut s, 25, 12);
         let before = s.clone();
         let err = |r: Result<CellId, String>| r.unwrap_err();
         // Limite 1/24 (ESPEC-v3 §6): ¼ + ⅕ (vinte avos) e ⅕ × ⅓ valem; ⅕ + 1/7 e ⅕ × ⅕ não.
         assert_eq!(err(s.assemble(seventh, Op::Add, fifth)), ERR_LCD);
         assert_eq!(err(s.assemble(fifth, Op::Mul, fifth2)), ops::ERR_TOO_SMALL);
-        assert_eq!(err(s.assemble(three, Op::Div, half)), ERR_DIV_FRACTION);
+        assert_eq!(err(s.assemble(seventh, Op::Div, ninth)), ERR_LCD);
+        assert_eq!(err(s.assemble(half, Op::Div, big_twelfths)), ops::ERR_TOO_SMALL);
         assert_eq!(err(s.assemble(fifth, Op::Div, five)), ops::ERR_TOO_SMALL);
         assert_eq!(err(s.assemble(three, Op::Div, zero)), ops::ERR_DIV_ZERO);
         assert_eq!(err(s.assemble(big, Op::Add, half)), ops::ERR_TOO_BIG);
@@ -433,7 +451,7 @@ mod tests {
         let (a, b) = (s.create_cell(7, 0.0, 0.0).unwrap(), s.create_cell(2, 0.0, 0.0).unwrap());
         let (m, script) = run(&mut s, a, Op::Div, b);
         assert_eq!(sizes(&s, m), vec![(1, Sign::Pos), (1, Sign::Pos), (1, Sign::Pos), (2, Sign::Pos)]);
-        assert_eq!(s.cell(m).unwrap().label(), "7 ÷ 2 = 7/2");
+        assert_eq!(s.cell(m).unwrap().label(), "7 ÷ 2 = 7/2 = 3 e 1/2");
         assert!(script.iter().flatten().any(|st| matches!(st, Step::Refine { parts: 2, globs, .. } if globs.len() == 1)));
         assert_eq!(s.top_level(), vec![m], "sem célula resto");
 
@@ -497,7 +515,69 @@ mod tests {
         transform(&mut s, c, |s| s.coarsen(c));
         transform(&mut s, c, |s| s.simplify(c));
         assert_eq!(sizes(&s, c), vec![(1, Sign::Pos), (2, Sign::Pos)]);
-        assert_eq!(s.cell(c).unwrap().label(), "6/4");
+        assert_eq!(s.cell(c).unwrap().label(), "6/4 = 1 e 2/4");
+    }
+
+    /// ESPEC-v4 §6: quantas vezes B cabe em A; inteiros para cada vez, peças de 1/M para a sobra.
+    #[test]
+    fn division_by_a_fraction() {
+        let mut s = frac();
+        let (a, b) = (pieces(&mut s, 3, 4), pieces(&mut s, 1, 2));
+        let (m, script) = run(&mut s, a, Op::Div, b);
+        assert_eq!(sizes(&s, m), vec![(1, Sign::Pos), (2, Sign::Pos)]);
+        assert_eq!(s.cell(m).unwrap().value, Poly::from(q(3, 2)));
+        assert_eq!(s.cell(m).unwrap().label(), "3/4 ÷ 1/2 = 3/2 = 1 e 1/2");
+        let caption = script.iter().flatten().find_map(|st| match st {
+            Step::Refine { caption, .. } => caption.clone(),
+            _ => None,
+        });
+        assert_eq!(caption.as_deref(), Some("para ver quantas vezes cabe, tudo vira quartos"));
+
+        let (a, b) = (s.create_cell(3, 0.0, 0.0).unwrap(), pieces(&mut s, 1, 2));
+        let (m, _) = run(&mut s, a, Op::Div, b);
+        assert_eq!(sizes(&s, m), vec![(1, Sign::Pos); 6]);
+
+        let (a, b) = (pieces(&mut s, 1, 4), pieces(&mut s, 3, 4));
+        let (m, script) = run(&mut s, a, Op::Div, b);
+        assert_eq!(sizes(&s, m), vec![(3, Sign::Pos)]);
+        assert!(!script.iter().flatten().any(|st| matches!(st, Step::Refine { .. })), "mesmo tamanho: sem lupa");
+
+        let (a, b) = (pieces(&mut s, -3, 4), pieces(&mut s, 1, 2));
+        let (m, _) = run(&mut s, a, Op::Div, b);
+        assert_eq!(sizes(&s, m), vec![(1, Sign::Neg), (2, Sign::Neg)]);
+
+        let (a, b) = (pieces(&mut s, 3, 4), pieces(&mut s, -1, 2));
+        assert_eq!(s.assemble(a, Op::Div, b).unwrap_err(), ops::ERR_DIV_POSITIVE);
+    }
+
+    /// Amostragem: todo par n/p ÷ m/q permitido simula e dá o valor certo.
+    #[test]
+    fn division_by_a_fraction_sampled() {
+        for p in 1..=8u8 {
+            for k in 2..=8u8 {
+                for n in [-5i64, 1, 3, 7] {
+                    for m in [1i64, 2, 5] {
+                        let mut s = frac();
+                        let (a, b) = (pieces(&mut s, n, p), pieces(&mut s, m, k));
+                        let lcd = u64::from(p) * u64::from(k) / gcd(p.into(), k.into()) as u64;
+                        if lcd > 24 {
+                            assert_eq!(s.assemble(a, Op::Div, b).unwrap_err(), ERR_LCD);
+                            continue;
+                        }
+                        let Ok(m_id) = s.assemble(a, Op::Div, b) else { continue };
+                        let mut initial = s.cell(a).unwrap().globs.clone();
+                        initial.extend(&s.cell(b).unwrap().globs);
+                        let script = s.evaluate(m_id).unwrap();
+                        let out = simulate(&initial, &script).unwrap();
+                        let cell = s.cell(m_id).unwrap();
+                        assert_eq!(sorted(out.result), sorted(cell.globs.clone()));
+                        let want = q(n, u64::from(p)).checked_mul(Q { num: i64::from(k), den: m as u64 }).unwrap();
+                        assert_eq!(cell.value, Poly::from(want), "{n}/{p} ÷ {m}/{k}");
+                        assert_eq!(Poly::from(total(&cell.globs)), cell.value);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -506,15 +586,15 @@ mod tests {
         let (a, b) = (s.create_cell(3, 0.0, 0.0).unwrap(), pieces(&mut s, 1, 2));
         let (m, _) = run(&mut s, a, Op::Mul, b);
         assert_eq!(sizes(&s, m), vec![(2, Sign::Pos); 3]);
-        assert_eq!(s.cell(m).unwrap().label(), "3 × 1/2 = 3/2");
+        assert_eq!(s.cell(m).unwrap().label(), "3 × 1/2 = 3/2 = 1 e 1/2");
 
         let (a, b) = (pieces(&mut s, 3, 4), pieces(&mut s, 5, 3));
         let (m, _) = run(&mut s, a, Op::Mul, b);
         assert_eq!(sizes(&s, m), vec![(12, Sign::Pos); 15]);
-        assert_eq!(s.cell(m).unwrap().label(), "3/4 × 5/3 = 15/12");
+        assert_eq!(s.cell(m).unwrap().label(), "3/4 × 5/3 = 15/12 = 1 e 3/12");
         assert_eq!(s.cell(m).unwrap().value, Poly::from(q(5, 4)));
         transform(&mut s, m, |s| s.simplify(m));
-        assert_eq!(s.cell(m).unwrap().label(), "3/4 × 5/3 = 15/12", "Simplificar não muda o rótulo");
+        assert_eq!(s.cell(m).unwrap().label(), "3/4 × 5/3 = 15/12 = 1 e 3/12", "Simplificar não muda o rótulo");
 
         let (a, b) = (pieces(&mut s, 1, 2), pieces(&mut s, 1, 3));
         let (m, _) = run(&mut s, a, Op::Mul, b);

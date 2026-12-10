@@ -19,6 +19,8 @@ const TONE: Record<Tone, number> = {
   b2: 0x9c7414,
   both: 0x46c27a,
   part: 0x6b5a2a,
+  pos: theme.pos,
+  neg: theme.neg,
 };
 /** Tons claros pedem número escuro. */
 const DARK = new Set<Tone>(["b", "b2", "both"]);

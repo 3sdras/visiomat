@@ -433,6 +433,10 @@ impl Scene {
                     Op::Add => ops::script_add(mother, a, b, false, &mut self.next_glob),
                     Op::Sub => ops::script_add(mother, a, b, true, &mut self.next_glob),
                     Op::Mul => ops::script_mul(mother, a, b, &mut self.next_glob),
+                    // Divisor com peças: quantas vezes cabe; inteiro: repartir (ESPEC-v4 §6).
+                    Op::Div if self.module == Module::Fractions && b.globs.iter().any(|g| g.parts > 1) => {
+                        ops::script_measure(mother, a, b, &mut self.next_glob)?
+                    }
                     Op::Div if self.module == Module::Fractions => {
                         ops::script_share(mother, a, b, &mut self.next_glob)?
                     }
@@ -459,7 +463,7 @@ impl Scene {
             children,
             script: built.script.clone(),
             pieces: (self.module == Module::Fractions)
-                .then(|| ops::pieces_text(&m.globs))
+                .then(|| ops::shown_text(&m.globs, &m.value))
                 .flatten(),
         };
         if let Some((r, id)) = remainder {

@@ -74,3 +74,13 @@
    `1/4 ÷ 3/4 = 1/3` ("não cabe nem uma vez").
 4. ◀ Voltar mostra a etapa anterior; Recomeçar volta à primeira; Espaço e clique avançam.
 5. `1/7 ÷ 1/9` dá "o denominador comum passa de 24"; a cena dos outros módulos fica como estava.
+
+- [x] **M19 — o que ficou para depois:** ÷ por fração na cena do Frações (quantas vezes cabe, passo `Measure`),
+  número misto nos rótulos e os temas "menos com menos dá mais" e "0,7² fica menor" no Por quê? (ESPEC-v4 §6–7).
+
+## Critérios de aceite (M19)
+1. Frações: `3/4 ÷ 1/2` passa A e B a quartos, mede 2/4 (um inteiro) e sobra 1 quarto (1/2 de vez):
+   `3/4 ÷ 1/2 = 3/2 = 1 e 1/2`; `3 ÷ 1/2` dá 6 inteiros; divisor negativo recusa.
+2. Rótulos: `7 ÷ 2 = 7/2 = 3 e 1/2`; `6/4 = 1 e 2/4`.
+3. Por quê?: `−3 × (−2)` em 5 etapas termina com 6 positivos e "= +6"; `0,7²` termina com 49 quadradinhos
+   numerados e "0,49"; `1,5²` usa 2 × 2 inteiros e "2,25"; as setas param em −5 e em 1,5.

@@ -1,4 +1,4 @@
-# Especificação — Visiomat v4 (M18)
+# Especificação — Visiomat v4 (M18–M19)
 
 Delta sobre a v3. O que não está aqui continua valendo.
 
@@ -67,4 +67,40 @@ Duas faixas, uma embaixo da outra (o dividendo em cima), com tantos inteiros qua
 5. "3/4 ÷ 1/2 = 3 ÷ 2 = 3/2: o mesmo que 3/4 × 2/1" (N ÷ M em pedaços de 1/d; o resultado em `Q`).
 
 ## 5. Comandos novos
-- `lesson(topic: "fractionOfFraction" | "divideByWhole" | "divideByFraction", a: [n, d], b: [n, d])`.
+- `lesson(topic: "fractionOfFraction" | "divideByWhole" | "divideByFraction" | "minusTimesMinus" | "decimalSquare",
+  a: [n, d], b: [n, d])`. Menos com menos: `a = [n, 1]`, `b = [m, 1]` valem −n e −m; 0,7²: `a = [k, 10]`, `b` não
+  conta.
+
+## 6. M19: o que ficou para depois
+### 6.1 ÷ por fração na cena (Frações)
+- O divisor pode ter peças (positivo). A pergunta é "quantas vezes B cabe em A": a lupa leva A e B ao denominador
+  comum d (mesmo limite da soma: d ≤ 24), com a legenda "para ver quantas vezes cabe, tudo vira {d avos}".
+- Passo novo `Measure { into, ruler, groups }`: as M peças de B são a régua; cada M peças de A cobrem a régua e
+  viram um inteiro (cabe uma vez); a sobra r < M vira r peças de 1/M (a parte de uma vez). A régua some no fim.
+  Valor: a/b. Sobra em peças menores que 1/24: "o pedaço ficaria menor que 1/24".
+- Animação: a régua esmaece; cada pedaço de A vai para cima dela, peça sobre peça, pulsa e vira o que cabe, que
+  volta para o lugar de A.
+
+### 6.2 Número misto no rótulo (Frações)
+- Resultado e peças criadas que passam de um inteiro (e não são inteiros) ganham o número misto:
+  `7 ÷ 2 = 7/2 = 3 e 1/2`, `3/4 × 5/3 = 15/12 = 1 e 3/12`, `6/4 = 1 e 2/4`. Tamanhos misturados: o valor
+  (`3/4 ÷ 1/2 = 3/2 = 1 e 1/2`).
+
+## 7. Temas do M19
+### 7.1 Menos com menos dá mais (`−n × (−m)`, n e m de 1 a 5)
+Faixas: cada cópia de −n é uma faixa de n quadrados, positivos (azuis) em cima, negativos (vermelhos) embaixo,
+nas cores dos glóbulos.
+1. "Vermelho é negativo. −3 × 2 é juntar 2 vezes −3: dá −6."
+2. "E −3 × (−2)? O sinal de menos no 2 pede o contrário de juntar: tirar 2 vezes −3. Mas começamos do zero…"
+   (as faixas esvaziam; chave "0").
+3. O zero como 6 pares de + e −: continua valendo 0 (chaves +6 e −6).
+4. "Agora dá para tirar 2 vezes −3" (as faixas de baixo esvaziam; chaves "tira −3").
+5. "Sobram 6 positivos: −3 × (−2) = +6. Tirar negativos é o mesmo que ganhar positivos."
+
+### 7.2 0,7² fica menor (`0,k²`, de 0,1 a 1,5)
+Retângulo com o inteiro em 10 × 10.
+1. "0,7 são 7 décimos": 7 colunas de 10 pintadas.
+2. "0,7² = 0,7 × 0,7: pegamos 0,7 do que está pintado": 10 linhas, 7 delas (verde).
+3. Cada quadradinho é 1/100 = 0,01; os verdes, numerados, são 7 × 7 = 49.
+4. "0,7² = 49/100 = 0,49. 0,7 era toda a parte pintada (70 quadradinhos); 0,7² é só 0,7 dela: multiplicar por
+   menos que 1 diminui." Acima de 1 (1,5² = 2,25): "multiplicar por mais que 1 aumenta"; 1² = 1 não muda.

@@ -104,6 +104,8 @@ export type Step =
       caption?: string;
     }
   | { type: "coarsen"; groups: [number[], number][] }
+  /** ÷ por fração (ESPEC-v4 §6): cada grupo do dividendo, medido pela régua, vira `[peças, criados, parts]`. */
+  | { type: "measure"; into: number; ruler: number[]; groups: [number[], number[], number][] }
   | { type: "collapse"; mother: number; result: number[] }
   | { type: "spawn"; cell: number };
 
@@ -139,8 +141,13 @@ export interface OpenDto {
 }
 
 /** Modo Por quê? (ESPEC-v4 §3). */
-export type Topic = "fractionOfFraction" | "divideByWhole" | "divideByFraction";
-export type Tone = "empty" | "a" | "b" | "b2" | "both" | "part";
+export type Topic =
+  | "fractionOfFraction"
+  | "divideByWhole"
+  | "divideByFraction"
+  | "minusTimesMinus"
+  | "decimalSquare";
+export type Tone = "empty" | "a" | "b" | "b2" | "both" | "part" | "pos" | "neg";
 
 export interface UnitDto {
   x: number;

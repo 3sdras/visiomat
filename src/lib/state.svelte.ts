@@ -119,6 +119,8 @@ class AppState {
     fractionOfFraction: { a: [3, 4], b: [5, 3] },
     divideByWhole: { a: [3, 4], b: [2, 1] },
     divideByFraction: { a: [3, 4], b: [1, 2] },
+    minusTimesMinus: { a: [3, 1], b: [2, 1] },
+    decimalSquare: { a: [7, 10], b: [1, 1] },
   });
   lesson = $state.raw<Lesson | null>(null);
   /** Etapa à vista da aula. */

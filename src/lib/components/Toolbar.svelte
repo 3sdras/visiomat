@@ -36,7 +36,11 @@
     { topic: "fractionOfFraction", label: "Fração de fração", op: "×" },
     { topic: "divideByWhole", label: "Dividir por um inteiro", op: "÷" },
     { topic: "divideByFraction", label: "Dividir por uma fração", op: "÷" },
+    { topic: "minusTimesMinus", label: "Menos com menos dá mais", op: "×" },
+    { topic: "decimalSquare", label: "0,7² fica menor", op: "²" },
   ];
+  /** Faixa das setas por tema (ESPEC-v4 §7); quem decide se vale é o Rust. */
+  const MAX: Partial<Record<Topic, number>> = { minusTimesMinus: 5, decimalSquare: 15 };
   const params = $derived(app.params[app.topic]);
   const topicOp = $derived(topics.find((t) => t.topic === app.topic)?.op ?? "");
 
@@ -59,7 +63,7 @@
   /** As setas só limitam a faixa; quem decide se vale é o Rust. */
   function bump(side: "a" | "b", i: 0 | 1, delta: number) {
     const v = app.params[app.topic][side];
-    const max = i === 0 ? 30 : 10;
+    const max = MAX[app.topic] ?? (i === 0 ? 30 : 10);
     v[i] = Math.min(max, Math.max(1, v[i] + delta));
     app.error = null;
   }
@@ -97,10 +101,10 @@
     >
   </div>
 
-  {#snippet number(side: "a" | "b", i: 0 | 1, title: string)}
+  {#snippet number(side: "a" | "b", i: 0 | 1, title: string, shown?: string)}
     <div class="stepper">
       <button title="Diminuir o {title}" aria-label="Diminuir o {title}" onclick={() => bump(side, i, -1)}>−</button>
-      <span>{params[side][i]}</span>
+      <span>{shown ?? params[side][i]}</span>
       <button title="Aumentar o {title}" aria-label="Aumentar o {title}" onclick={() => bump(side, i, 1)}>+</button>
     </div>
   {/snippet}
@@ -124,9 +128,21 @@
     </div>
     <hr />
     <h2>Números</h2>
+    {#if app.topic === "minusTimesMinus"}
+      {@render number("a", 0, "primeiro número", `−${params.a[0]}`)}
+      <div class="opSign">{topicOp}</div>
+      {@render number("b", 0, "segundo número", `−${params.b[0]}`)}
+    {:else if app.topic === "decimalSquare"}
+      <!-- Décimos mostrados com vírgula: só a escrita, o valor quem trata é o Rust. -->
+      {@render number("a", 0, "decimal", `${Math.floor(params.a[0] / 10)},${params.a[0] % 10}`.replace(/,0$/, ""))}
+      <div class="opSign">{topicOp}</div>
+    {:else}
     {@render fraction("a")}
     <div class="opSign">{topicOp}</div>
-    {#if app.topic === "divideByWhole"}
+    {/if}
+    {#if app.topic === "minusTimesMinus" || app.topic === "decimalSquare"}
+      <!-- Os números acima bastam. -->
+    {:else if app.topic === "divideByWhole"}
       {@render number("b", 0, "divisor")}
     {:else}
       {@render fraction("b")}

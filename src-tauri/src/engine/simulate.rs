@@ -68,6 +68,11 @@ fn referenced(step: &Step) -> Vec<GlobId> {
             .iter()
             .flat_map(|(pieces, whole)| pieces.iter().copied().chain([*whole]))
             .collect(),
+        Step::Measure { ruler, groups, .. } => ruler
+            .iter()
+            .copied()
+            .chain(groups.iter().flat_map(|(p, c, _)| p.iter().chain(c).copied()))
+            .collect(),
     }
 }
 
@@ -238,6 +243,39 @@ impl Sim {
                     self.remove(g);
                     for &c in pieces {
                         self.create(c, (sign, degree, *parts))?;
+                    }
+                }
+            }
+            Step::Measure { ruler, groups, .. } => {
+                // A régua: M peças de 1/d; cada grupo é medido por ela (o valor muda: é a divisão).
+                let (_, _, d) = self.live(*ruler.first().ok_or("Measure sem régua")?)?;
+                for &id in ruler {
+                    let (sign, degree, p) = self.live(id)?;
+                    if (sign, degree, p) != (Sign::Pos, 0, d) {
+                        return Err(format!("{id:?} não serve de régua"));
+                    }
+                }
+                let m = ruler.len();
+                for (pieces, created, parts) in groups {
+                    let (sign, ..) = self.live(*pieces.first().ok_or("Measure com grupo vazio")?)?;
+                    for &id in pieces {
+                        if self.live(id)? != (sign, 0, d) {
+                            return Err(format!("{id:?} não tem o tamanho da régua"));
+                        }
+                    }
+                    let fits = pieces.len() == m && created.len() == 1 && *parts == 1;
+                    let rest = pieces.len() < m
+                        && created.len() == pieces.len()
+                        && usize::from(*parts) == m
+                        && *parts <= MAX_PARTS;
+                    if !fits && !rest {
+                        return Err(format!("{} peças medidas por {m} não dão {} itens de 1/{parts}", pieces.len(), created.len()));
+                    }
+                    for &id in pieces {
+                        self.remove(id);
+                    }
+                    for &id in created {
+                        self.create(id, (sign, 0, *parts))?;
                     }
                 }
             }

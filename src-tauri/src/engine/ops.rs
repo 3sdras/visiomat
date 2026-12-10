@@ -109,7 +109,7 @@ pub fn compute(module: Module, op: Op, a: &Poly, b: &Poly) -> Result<Outcome, St
 
 fn divide(module: Module, a: &Poly, b: &Poly) -> Result<Outcome, String> {
     if module == Module::Fractions {
-        // ESPEC-v2 §10.2: sem resto; o divisor é inteiro (`assemble` garantiu: sem peças).
+        // ESPEC-v2 §10.2 e ESPEC-v4 §6: sem resto; divisor positivo, inteiro ou fração.
         let k = b.coef(0);
         if k == Q::ZERO {
             return Err(ERR_DIV_ZERO.into());
@@ -117,7 +117,11 @@ fn divide(module: Module, a: &Poly, b: &Poly) -> Result<Outcome, String> {
         if k.is_negative() {
             return Err(ERR_DIV_POSITIVE.into());
         }
-        let value = a.coef(0).checked_mul(Q { num: 1, den: k.num.unsigned_abs() }).ok_or(ERR_TOO_BIG)?;
+        let inverse = Q {
+            num: i64::try_from(k.den).map_err(|_| ERR_TOO_BIG)?,
+            den: k.num.unsigned_abs(),
+        };
+        let value = a.coef(0).checked_mul(inverse).ok_or(ERR_TOO_BIG)?;
         return Ok(Outcome {
             value: value.into(),
             remainder: None,
@@ -331,16 +335,36 @@ pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool, next_glob:
 }
 
 /// Nome das peças de 1/`parts`, no plural.
-/// `n/p` quando o resultado é só de peças de 1/p (p > 1), sem simplificar: o rótulo diz o
-/// que o desenho mostra. Tamanhos misturados: None (vale o valor).
-pub fn pieces_text(globs: &[Glob]) -> Option<String> {
-    let parts = globs.first()?.parts;
-    if parts == 1 || globs.iter().any(|g| g.parts != parts || g.degree != 0) {
+/// O resultado no módulo Frações como o desenho mostra (ESPEC-v3 §6, ESPEC-v4 §6): `n/p` sem
+/// simplificar quando é só de peças de 1/p (senão, o valor), e o número misto quando passa de um
+/// inteiro: `15/12 = 1 e 3/12`. None: nada a acrescentar ao valor.
+pub fn shown_text(globs: &[Glob], value: &Poly) -> Option<String> {
+    let parts = globs.first().map_or(1, |g| g.parts);
+    let uniform = parts > 1 && globs.iter().all(|g| g.parts == parts && g.degree == 0);
+    let (n, d) = if uniform {
+        let n: i64 = globs.iter().map(|g| if g.sign == Sign::Neg { -1 } else { 1 }).sum();
+        (n, u64::from(parts))
+    } else {
+        let q = value.as_constant()?;
+        (q.num, q.den)
+    };
+    let minus = if n < 0 { "−" } else { "" };
+    let text = format!("{minus}{}/{d}", n.unsigned_abs());
+    match mixed(n, d) {
+        Some(m) => Some(format!("{text} = {m}")),
+        None if uniform => Some(text),
+        None => None,
+    }
+}
+
+/// Número misto de `n/d` quando passa de um inteiro e não é inteiro: `3 e 1/2`, `−1 e 3/12`.
+pub fn mixed(n: i64, d: u64) -> Option<String> {
+    let a = n.unsigned_abs();
+    if d < 2 || a <= d || a.is_multiple_of(d) {
         return None;
     }
-    let n: i64 = globs.iter().map(|g| if g.sign == Sign::Neg { -1 } else { 1 }).sum();
     let minus = if n < 0 { "−" } else { "" };
-    Some(format!("{minus}{}/{parts}", n.unsigned_abs()))
+    Some(format!("{minus}{} e {}/{d}", a / d, a % d))
 }
 
 pub fn piece_name(parts: u8) -> String {
@@ -673,6 +697,70 @@ pub fn script_share(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> 
         },
         Step::Consume { globs: consumed },
     ]);
+    Ok(Built {
+        script,
+        result,
+        remainder: vec![],
+    })
+}
+
+/// ÷ por fração (ESPEC-v4 §6): A e B viram peças de 1/d (lupa, com legenda); as M peças de B são a
+/// régua: cada M peças de A viram um inteiro do resultado; a sobra r < M, r peças de 1/M.
+/// `assemble` garantiu d ≤ 24 e B positivo e não vazio.
+pub fn script_measure(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> Result<Built, String> {
+    let mut script = vec![vec![Step::Wrap {
+        mother,
+        children: vec![a.id, b.id],
+    }]];
+    let d = u8::try_from(common_parts(a.globs.iter().chain(&b.globs))).map_err(|_| ERR_TOO_SMALL)?;
+    let items = refine(&mut script, &a.globs, d, next_glob);
+    label_refine(&mut script, &items, d);
+    let ruler = refine(&mut script, &b.globs, d, next_glob);
+    label_refine(&mut script, &ruler, d);
+    if let Some(caption) = script.iter_mut().flatten().find_map(|st| match st {
+        Step::Refine { caption, .. } => Some(caption),
+        _ => None,
+    }) {
+        *caption = Some(format!("para ver quantas vezes cabe, tudo vira {}", piece_name(d)));
+    }
+    let m = ruler.len();
+    let (mut groups, mut result) = (Vec::new(), Vec::new());
+    let mut chunks = items.chunks_exact(m);
+    for chunk in chunks.by_ref() {
+        let whole = Glob {
+            id: new_glob_id(next_glob),
+            parts: 1,
+            ..chunk[0]
+        };
+        groups.push((ids(chunk), vec![whole.id], 1));
+        result.push(whole);
+    }
+    let rest = chunks.remainder();
+    if !rest.is_empty() {
+        let parts = u8::try_from(m).ok().filter(|&p| p <= MAX_PARTS).ok_or(ERR_TOO_SMALL)?;
+        let pieces: Vec<Glob> = rest
+            .iter()
+            .map(|g| Glob {
+                id: new_glob_id(next_glob),
+                parts,
+                ..*g
+            })
+            .collect();
+        groups.push((ids(rest), ids(&pieces), parts));
+        result.extend(pieces);
+    }
+    if !groups.is_empty() {
+        script.push(vec![Step::Measure {
+            into: mother,
+            ruler: ids(&ruler),
+            groups,
+        }]);
+    }
+    script.push(vec![Step::Consume { globs: ids(&ruler) }]);
+    script.push(vec![Step::Collapse {
+        mother,
+        result: ids(&result),
+    }]);
     Ok(Built {
         script,
         result,

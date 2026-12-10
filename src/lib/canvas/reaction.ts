@@ -412,6 +412,21 @@ export class Reaction {
             layoutAt = Math.max(layoutAt, end);
             break;
           }
+          case "measure": {
+            // A régua (o divisor) esmaece; cada pedaço do dividendo a cobre e vira o que cabe.
+            const n = step.groups.length;
+            const gap = n > 1 ? Math.min(d * 1.5, (d * 9) / n) : 0;
+            const ruler = this.spritesOf(step.ruler);
+            this.tl.to(ruler, { alpha: 0.35, duration: d * 0.3 }, t);
+            step.groups.forEach(([pieces, created, parts], i) =>
+              this.measure(step.ruler, pieces, created, parts, t + d * 0.3 + i * gap),
+            );
+            const end = d * 0.3 + (n - 1) * gap + d * 1.6;
+            this.tl.to(ruler, { alpha: 1, duration: d * 0.3 }, t + end);
+            effectEnd = Math.max(effectEnd, end + d * 0.3);
+            layoutAt = Math.max(layoutAt, end);
+            break;
+          }
           case "coarsen":
             for (const [pieces, whole] of step.groups) this.coarsen(pieces, whole, t);
             effectEnd = Math.max(effectEnd, d * 0.8);
@@ -611,6 +626,42 @@ export class Reaction {
    * Juntar e Simplificar: k fatias de 1/p se encaixam na forma da fatia de 1/(p/k) (k = p: a pizza
    * cheia), que aparece no lugar delas.
    */
+  /**
+   * Um pedaço do dividendo vai cobrir a régua, peça sobre peça; coberta, vira um inteiro (cabe uma
+   * vez) ou peças de 1/`parts` (a sobra), que voltam para onde o pedaço estava.
+   */
+  private measure(ruler: number[], pieces: number[], created: number[], parts: number, t: number) {
+    const d = this.d;
+    const center = (ps: (Slot | undefined)[]) => {
+      const ok = ps.filter((p): p is Slot => p !== undefined);
+      const n = Math.max(1, ok.length);
+      return { x: ok.reduce((s, p) => s + p.x, 0) / n, y: ok.reduce((s, p) => s + p.y, 0) / n };
+    };
+    const slots = ruler.map((g) => this.pos.get(g));
+    const home = center(pieces.map((g) => this.pos.get(g)));
+    const over = center(slots);
+    const sprites = this.spritesOf(pieces);
+    sprites.forEach((s, k) => {
+      const at: Slot = slots[k] ?? over;
+      this.tl.to(s, { x: at.x, y: at.y, rotation: at.r ?? 0, duration: d * 0.45, ease: "power2.inOut" }, t);
+    });
+    this.tl.to(sprites.map((s) => s.scale), { x: 1.15, y: 1.15, duration: d * 0.12, yoyo: true, repeat: 1 }, t + d * 0.5);
+    this.tl.to(sprites, { alpha: 0, duration: d * 0.2 }, t + d * 0.8);
+    const sign = this.sign.get(pieces[0]) ?? "pos";
+    this.replace(pieces, created);
+    created.forEach((c, k) => {
+      this.sign.set(c, sign);
+      this.degree.set(c, 0);
+      this.parts.set(c, parts);
+      const r = parts > 1 ? (k * 2 * Math.PI) / parts : undefined;
+      const s = this.addSprite(c, { x: over.x, y: over.y, r }, 0);
+      this.tl.to(s, { alpha: 1, duration: d * 0.2 }, t + d * 0.8);
+      this.tl.fromTo(s.scale, { x: 1.3, y: 1.3 }, { x: 1, y: 1, duration: d * 0.3, ease: "back.out(2)" }, t + d * 0.8);
+      this.tl.to(s, { x: home.x, y: home.y, duration: d * 0.5, ease: "power2.inOut" }, t + d * 1.1);
+      this.pos.set(c, { x: home.x, y: home.y, r });
+    });
+  }
+
   private coarsen(pieces: number[], whole: number, t: number) {
     const d = this.d;
     const center = this.pos.get(pieces[0]) ?? { x: 0, y: 0 };
