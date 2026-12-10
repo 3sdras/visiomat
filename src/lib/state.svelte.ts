@@ -11,7 +11,8 @@ const MODULE_KEY = "visiomat.module";
 
 /** Módulo da última sessão (ESPEC-v2 §2); Inteiros na primeira vez. */
 export function savedModule(): Module {
-  return localStorage.getItem(MODULE_KEY) === "algebra" ? "algebra" : "integers";
+  const m = localStorage.getItem(MODULE_KEY);
+  return m === "algebra" || m === "mystery" ? m : "integers";
 }
 
 export function saveModule(m: Module) {
@@ -63,6 +64,7 @@ class AppState {
     module: savedModule(),
     cells: [],
     equations: [],
+    game: null,
     status: { level: "ok", message: "" },
   });
   mode = $state.raw<Mode>({ kind: "idle" });
@@ -138,8 +140,13 @@ class AppState {
           ? { level: "info", message: `${label} … (Esc pula)` }
           : { level: "ok", message: `${label} — clique em =` };
       }
-      case "idle":
+      case "idle": {
+        const g = this.scene.game;
+        if (g?.active && !g.solved && !this.scene.status.message) {
+          return { level: "info", message: "Quanto vale a caixa? Chute no painel ou opere dos dois lados" };
+        }
         return this.scene.status;
+      }
     }
   });
 

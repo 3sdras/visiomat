@@ -1,8 +1,8 @@
 # Especificação — Visiomat v2
 
 Complementa `ESPEC.md` (v1). O que não aparece aqui continua como na v1. Marcos: `ROTEIRO.md`, M7 em diante.
-As seções 1–8 valem para os marcos M7–M12 e já estão no nível de detalhe da v1. As seções 9–10
-(Caixa-mistério, frações) são o desenho geral: cada uma é detalhada no início do seu marco, antes do código.
+As seções 1–9 valem para os marcos M7–M13 e já estão no nível de detalhe da v1. A seção 10 (frações) é o desenho
+geral: é detalhada no início do seu marco, antes do código.
 
 ## 1. Conceito
 - Além dos pontos (glóbulos, ±1), uma célula pode conter **caixas**. Uma caixa é uma variável: guarda uma quantidade
@@ -16,7 +16,7 @@ As seções 1–8 valem para os marcos M7–M12 e já estão no nível de detalh
 - Uma variável só: **x**. Mais variáveis (x, y, caixas mistas `xy`) ficam para depois da v2.
 
 ## 2. Módulos
-Seletor no topo da barra lateral: um botão por módulo disponível (Caixa-mistério e Frações entram nos seus marcos).
+Seletor no topo da barra lateral: um botão por módulo disponível (Frações entra no seu marco).
 No Álgebra, os botões de operação ficam mais baixos e três por linha, para `xⁿ`, `x =` e `⚖ =` caberem sem rolar. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
 (tudo em memória, sem salvar em disco). O último módulo usado fica guardado entre sessões.
 
@@ -207,20 +207,37 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   lado (`reactions: [{ mother, script }]`, que também é a forma de `evaluate` de uma célula comum);
   `assemble_equation(a, b)` e `check_equation(eq)` são comandos novos.
 
-## 9. Caixa-mistério (M13; detalhar no início do marco)
-- **O segredo**: cada rodada tem um número s guardado só no Rust e nunca enviado ao front antes de revelar. É
-  sorteado em 1..=9, ou definido pelo professor num campo protegido.
-- **As contas**: funcionam com s. O resultado aparece em pontos, mas as caixas dos operandos continuam fechadas
-  (`[?] + 3` mostra 7 pontos).
-- **Palpite**: o jogador digita um número. Rust compara: errou → tremida e "não é"; acertou → todas as caixas
-  abrem com `Unpack` e aparecem os pontos.
-- **Desafios gerados pelo Rust, em níveis**:
-  1. `[?] + a`
-  2. `k × [?]`
-  3. `k × [?] + a`
-  4. duas caixas e subtração
+## 9. Caixa-mistério (M13)
+- **Módulo próprio** ("Mistério" no seletor). A caixa mostra `?` no lugar de `x`, e os textos também (`? + 3 = 7`,
+  `2 × ? + 6 = 14`, a operação `? =`).
+  Na barra: números, `+ − × ÷ ± =`; sem `x`, `xⁿ`, `x =` nem `⚖ =`. O jogador não cria caixas: elas vêm do desafio.
+- **O desafio é uma balança** (§8), gerada pelo Rust: as caixas fechadas de um lado e o resultado em pontos do outro.
+  O segredo nunca é animado antes do acerto: se as caixas abrissem na conta, cada uma soltaria s pontos e entregaria
+  a resposta.
+- **O segredo**: s sorteado em 1..=9 a cada rodada, guardado só no Rust; nenhuma resposta ao front contém s antes do
+  acerto, a não ser como resultado da conta do desafio. Sorteio com gerador próprio (sem dependência), semente do
+  relógio no app e fixa nos testes.
+- **Níveis** (o jogador escolhe 1–4 no painel direito; a = 1..=9, k = 2..=4):
+  1. `[?] + a`;
+  2. `k × [?]`;
+  3. `k × [?] + a`;
+  4. `[?] + [?] − a` (o resultado pode ser negativo: pontos vermelhos).
 
-  Mostra pontuação e sequência de acertos.
+  "Novo desafio" (ou escolher um nível) limpa a cena e monta a rodada. Entrar no módulo com a cena vazia já começa
+  uma rodada do nível 1.
+- **Resolver**: operar dos dois lados como no §8 (`− 3` dá `? = 4`) ou chutar direto. Sem Conferir neste módulo.
+- **Palpite** (campo no painel direito, Enter):
+  - errou → a balança treme, status "não é 5" (amarelo) e a sequência zera; dá para tentar de novo;
+  - acertou → os lados com caixas viram `[x = s]` ali mesmo e são avaliados com a abertura animada (§7); a balança
+    termina igual dos dois lados; status "acertou! ? = 4" (verde). Vale também depois de operar a balança;
+  - com um lado montado → "termine a conta da balança com = ou Esc"; sem rodada ou depois do acerto → "peça um
+    desafio novo".
+- **Pontuação**: acerto → +1 ponto e +1 na sequência; erro → sequência zera (os pontos ficam). Em memória.
+- **Fio**: `SceneDto.game: { level, score, streak, active, solved, secret }` só no módulo (`secret` só depois do
+  acerto); `new_challenge(level, x, y)` → cena; `guess(value)` → `{ scene, assembled, correct, reactions }`, onde `assembled`
+  (só no acerto) é a cena com os lados montados em `[? = s]`: o front a mostra por um instante e a abertura parte dela.
+- **Depois do M13**: segredo definido pelo professor (falta decidir o que é "campo protegido"); contas livres com
+  caixas `?` fora do desafio (precisam de uma animação que não revele o conteúdo).
 
 ## 10. Frações (M14–M15; detalhar no início do marco)
 - **Unidade e lupa**: o ponto continua valendo 1. A **lupa** (`Refine(d)`, d em 2..=12) divide cada ponto de uma célula

@@ -4,7 +4,7 @@ import { tick } from "svelte";
 import * as api from "./api";
 import type { SceneView } from "./canvas/view";
 import { app, saveModule, savedModule } from "./state.svelte";
-import type { Module, OpName, SceneDto } from "./types";
+import type { EvalDto, Module, OpName, SceneDto } from "./types";
 
 const ok = (scene: SceneDto | null): scene is SceneDto =>
   scene !== null && scene.status.level !== "error";
@@ -33,6 +33,47 @@ export class Assembly {
     const scene = await app.run(api.setModule(module));
     const mother = scene?.cells.find((c) => c.topLevel && c.kind === "assembled");
     app.mode = mother ? { kind: "assembled", mother: mother.id } : { kind: "idle" };
+    // Caixa-mistério com a cena vazia: já começa uma rodada (ESPEC-v2 §9).
+    if (scene?.game && !scene.game.active) await this.challenge(1);
+  }
+
+  /** Caixa-mistério: rodada nova do nível dado (limpa a cena). */
+  newChallenge(level: number) {
+    this.act(() => this.challenge(level));
+  }
+
+  private async challenge(level: number) {
+    app.mode = { kind: "idle" };
+    const c = this.view.center();
+    await app.run(api.newChallenge(level, c.x, c.y));
+  }
+
+  /** Palpite: errou → a balança treme; acertou → as caixas abrem (ESPEC-v2 §9). */
+  guess(value: number) {
+    this.act(async () => {
+      const eq = app.scene.game?.active ? app.scene.equations[0]?.id : undefined;
+      if (eq === undefined) return;
+      app.mode = { kind: "idle" };
+      let r;
+      try {
+        r = await api.guess(value);
+      } catch (e) {
+        app.error = { level: "error", message: `falha ao falar com o motor: ${e}` };
+        return;
+      }
+      if (!r.correct) {
+        await app.run(Promise.resolve(r.scene));
+        if (r.scene.status.level === "warning") this.view.shake([eq]);
+        return;
+      }
+      // Mostra os lados montados em [? = s] por um instante; a abertura parte deles.
+      if (r.assembled) {
+        await app.run(Promise.resolve(r.assembled));
+        await tick();
+        await new Promise((done) => setTimeout(done, 700));
+      }
+      await this.play(eq, Promise.resolve(r), false);
+    });
   }
 
   clickCell(id: number) {
@@ -110,12 +151,20 @@ export class Assembly {
 
   /** `=`: avalia a mãe (ou os dois lados da balança) e anima as reações juntas. */
   private async evaluate(mother: number) {
+    await this.play(mother, api.evaluate(mother), true);
+  }
+
+  /**
+   * Anima as reações da resposta e publica a cena final. `keepPicked`: uma balança continua
+   * escolhida para a próxima operação.
+   */
+  private async play(mother: number, request: Promise<Pick<EvalDto, "scene" | "reactions">>, keepPicked: boolean) {
     const before = app.scene.cells;
     this.view.freeze();
     app.animating = true;
     try {
       // A cena final só é publicada depois da reação, para o painel não adiantar o resultado.
-      const r = await api.evaluate(mother);
+      const r = await request;
       let final = r.scene;
       if (!ok(final) || r.reactions.length === 0) {
         await app.run(Promise.resolve(final));
@@ -130,7 +179,7 @@ export class Assembly {
       }
       await this.view.playReactions(r.reactions, before, final.cells);
       // A balança continua escolhida: dá para seguir com a próxima operação.
-      app.mode = app.equation(mother) ? { kind: "picked", a: mother } : { kind: "idle" };
+      app.mode = keepPicked && app.equation(mother) ? { kind: "picked", a: mother } : { kind: "idle" };
       await app.run(Promise.resolve(final));
     } catch (e) {
       app.mode = { kind: "idle" };

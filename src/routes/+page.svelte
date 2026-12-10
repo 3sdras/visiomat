@@ -61,7 +61,7 @@
 <div class="app">
   <Toolbar {view} {assembly} />
   <Canvas {view} {isolation} />
-  <Panel {view} />
+  <Panel {view} {assembly} />
   <StatusBar {assembly} />
 </div>
 

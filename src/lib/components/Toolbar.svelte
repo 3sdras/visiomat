@@ -19,10 +19,11 @@
     { op: "subst", title: "Substituir x por um número (S)", label: "x =" },
   ];
   const algebra = $derived(app.scene.module === "algebra");
-  // Caixa-mistério e Frações entram nos seus marcos (M13, M14).
+  // Frações entra no seu marco (M14).
   const modules: { module: Module; label: string }[] = [
     { module: "integers", label: "Inteiros" },
     { module: "algebra", label: "Álgebra" },
+    { module: "mystery", label: "Mistério" },
   ];
 
   const speeds: { speed: Speed; label: string; title: string }[] = [

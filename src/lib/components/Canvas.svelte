@@ -16,6 +16,7 @@
   $effect(() => {
     const k = app.mode.kind;
     const candidates = k === "awaitingB" || k === "awaitingNeg" || k === "awaitingEq";
+    view.setLetter(app.scene.module === "mystery" ? "?" : "x");
     view.render(app.scene.cells, app.scene.equations, app.picked, candidates);
   });
   $effect(() => view.setTool(app.tool));

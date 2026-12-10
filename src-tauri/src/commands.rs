@@ -5,10 +5,12 @@ use std::sync::Mutex;
 
 use tauri::State;
 
-use crate::dto::{EvalDto, LevelDto, ModuleDto, OpDto, OpenDto, ReactionDto, SceneDto, StatusDto};
+use crate::dto::{
+    EvalDto, GuessDto, LevelDto, ModuleDto, OpDto, OpenDto, ReactionDto, SceneDto, StatusDto,
+};
 use crate::engine::cell::CellId;
 use crate::engine::ops::Module;
-use crate::engine::scene::Scene;
+use crate::engine::scene::{Guess, Scene};
 
 /// Uma cena por módulo; trocar de módulo guarda a cena do anterior (ESPEC-v2 §11).
 #[derive(Debug, Default)]
@@ -20,7 +22,17 @@ pub struct Workspace {
 impl Workspace {
     pub fn scene(&mut self) -> &mut Scene {
         let m = self.module;
-        self.scenes.entry(m).or_insert_with(|| Scene::new(m))
+        self.scenes.entry(m).or_insert_with(|| {
+            let mut s = Scene::new(m);
+            // Sorteio da Caixa-mistério: semente do relógio (nos testes, a fixa da cena).
+            if !cfg!(test) {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(1, |d| d.as_nanos() as u64);
+                s.seed(nanos);
+            }
+            s
+        })
     }
 
     pub fn set_module(&mut self, module: Module) -> &mut Scene {
@@ -112,6 +124,64 @@ pub fn check_equation(state: State<'_, SceneState>, equation: u64) -> SceneDto {
 }
 
 #[tauri::command]
+pub fn new_challenge(state: State<'_, SceneState>, level: u8, x: f64, y: f64) -> SceneDto {
+    with_scene(state, |s| s.new_challenge(level, x, y))
+}
+
+#[tauri::command]
+pub fn guess(state: State<'_, SceneState>, value: i64) -> GuessDto {
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    guess_dto(ws.scene(), value)
+}
+
+/// Errou → status "não é n" (amarelo); acertou → "acertou! ? = n" (verde) e os roteiros.
+pub fn guess_dto(scene: &mut Scene, value: i64) -> GuessDto {
+    let mut assembled = None;
+    let (status, correct, reactions) = match scene.guess(value) {
+        Ok(Guess::Wrong) => (
+            StatusDto {
+                level: LevelDto::Warning,
+                message: format!("não é {}", crate::engine::q::Q::int(value)),
+            },
+            false,
+            vec![],
+        ),
+        Ok(Guess::Right {
+            assembled: before,
+            reactions,
+            ..
+        }) => {
+            assembled = Some(SceneDto::new(&before, before.status().into()));
+            (
+                StatusDto {
+                    level: LevelDto::Ok,
+                    message: format!("acertou! ? = {}", crate::engine::q::Q::int(value)),
+                },
+                true,
+                reactions
+                    .into_iter()
+                    .map(|(m, script)| ReactionDto { mother: m.0, script })
+                    .collect(),
+            )
+        }
+        Err(message) => (
+            StatusDto {
+                level: LevelDto::Error,
+                message,
+            },
+            false,
+            vec![],
+        ),
+    };
+    GuessDto {
+        scene: SceneDto::new(scene, status),
+        assembled,
+        correct,
+        reactions,
+    }
+}
+
+#[tauri::command]
 pub fn evaluate(state: State<'_, SceneState>, mother: u64) -> EvalDto {
     let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
     evaluate_dto(ws.scene(), CellId(mother))
@@ -148,7 +218,15 @@ pub fn open_cell(state: State<'_, SceneState>, path: Vec<u64>) -> OpenDto {
 pub fn open_dto(scene: &Scene, path: &[u64]) -> OpenDto {
     let path: Vec<CellId> = path.iter().copied().map(CellId).collect();
     let result = scene.open(&path);
-    let opened = result.as_ref().ok().map(Into::into);
+    let mut opened: Option<crate::dto::OpenedDto> = result.as_ref().ok().map(Into::into);
+    if scene.module() == Module::Mystery
+        && let Some(o) = &mut opened
+    {
+        o.mother.mystery();
+        for c in &mut o.children {
+            c.mystery();
+        }
+    }
     OpenDto {
         status: respond(scene, result).status,
         opened,
@@ -414,6 +492,64 @@ mod tests {
         let ok = StatusDto { level: LevelDto::Ok, message: "x = 5".into() };
         assert_eq!((e.verdict.clone(), e.checkable), (Some(ok.clone()), true));
         assert_eq!(r.scene.status, ok);
+    }
+
+    #[test]
+    fn mystery_keeps_the_secret_until_the_right_guess() {
+        let mut ws = Workspace::default();
+        let s = ws.set_module(ModuleDto::Mystery.into());
+        let eq = s.new_challenge(1, 0.0, 0.0).unwrap();
+        let dto = respond(s, Ok::<(), String>(()));
+        assert_eq!(dto.module, ModuleDto::Mystery);
+        let game = dto.game.clone().unwrap();
+        assert!(game.active && !game.solved && game.secret.is_none());
+        assert_eq!(dto.cells.len(), 2, "só os dois lados: nada que guarde o segredo");
+        let e = &dto.equations[0];
+        assert!(e.label.starts_with("? + "), "{}", e.label);
+        let left = dto.cells.iter().find(|c| c.id == e.left).unwrap();
+        assert!(left.label.starts_with("? + ") && left.value.starts_with("? + "));
+
+        // O valor do lado direito menos a é o segredo; acha-o como o jogador faria.
+        let right: i64 = dto.cells.iter().find(|c| c.id == e.right).unwrap().value.parse().unwrap();
+        let a: i64 = left.value.trim_start_matches("? + ").parse().unwrap();
+        let n = right - a;
+        let wrong = guess_dto(ws.scene(), if n == 9 { 1 } else { n + 1 });
+        assert!(!wrong.correct && wrong.reactions.is_empty());
+        assert_eq!(wrong.scene.status.level, LevelDto::Warning);
+        assert!(wrong.scene.status.message.starts_with("não é "));
+        assert_eq!(wrong.scene.game.unwrap().secret, None);
+
+        let right = guess_dto(ws.scene(), n);
+        assert!(right.correct);
+        let assembled = right.assembled.as_ref().unwrap();
+        assert_eq!(assembled.game.as_ref().unwrap().secret, None);
+        let mother = assembled.cells.iter().find(|c| c.id == right.reactions[0].mother).unwrap();
+        assert!(mother.label.contains("? = "), "{}", mother.label);
+        assert_eq!(mother.op_symbol.as_deref(), Some("? ="));
+        assert_eq!(right.reactions.len(), 1);
+        assert_eq!(right.scene.status.message, format!("acertou! ? = {n}"));
+        let game = right.scene.game.clone().unwrap();
+        assert_eq!((game.secret, game.score, game.streak, game.solved), (Some(n), 1, 1, true));
+        let e = &right.scene.equations[0];
+        assert_eq!(e.id, eq.0);
+        let v = right_value(&right.scene, e.right);
+        assert_eq!(e.label, format!("{v} = {v}"));
+        assert!(!e.checkable);
+        assert_eq!(e.verdict.as_ref().unwrap().message, format!("? = {n} confere"));
+        assert_eq!(respond(ws.scene(), Ok::<(), String>(())).status.message, format!("? = {n} confere"));
+
+        let other = ws.set_module(Module::Algebra);
+        assert_eq!(respond(other, Ok::<(), String>(())).game, None);
+
+        let s = ws.set_module(Module::Mystery);
+        s.new_challenge(3, 0.0, 0.0).unwrap();
+        let dto = respond(s, Ok::<(), String>(()));
+        let label = &dto.equations[0].label;
+        assert!(label.contains(" × ? + ") && !label.contains('x'), "{label}");
+    }
+
+    fn right_value(scene: &SceneDto, id: u64) -> String {
+        scene.cells.iter().find(|c| c.id == id).unwrap().value.clone()
     }
 
     /// (1 + 7) × 2 avaliado em dois passos; devolve (cena, 16, 8, roteiro do ×).

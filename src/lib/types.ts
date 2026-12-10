@@ -4,7 +4,7 @@ export type Sign = "pos" | "neg";
 export type CellKind = "loose" | "assembled" | "evaluated";
 export type Level = "ok" | "warning" | "error";
 export type OpName = "add" | "sub" | "mul" | "div" | "pow" | "subst";
-export type Module = "integers" | "algebra";
+export type Module = "integers" | "algebra" | "mystery";
 
 export interface GlobDto {
   id: number;
@@ -37,7 +37,28 @@ export interface SceneDto {
   module: Module;
   cells: CellDto[];
   equations: EquationDto[];
+  /** Só no módulo Caixa-mistério. */
+  game: GameDto | null;
   status: StatusDto;
+}
+
+/** Placar da Caixa-mistério (ESPEC-v2 §9); `secret` só depois do acerto. */
+export interface GameDto {
+  level: number;
+  score: number;
+  streak: number;
+  active: boolean;
+  solved: boolean;
+  secret: number | null;
+}
+
+/** Resposta de um palpite: errou → `correct` falso; acertou → um roteiro por lado aberto. */
+export interface GuessDto {
+  scene: SceneDto;
+  /** Acertou: a cena com os lados montados em `[? = s]`, de onde parte a abertura. */
+  assembled: SceneDto | null;
+  correct: boolean;
+  reactions: { mother: number; script: Script }[];
 }
 
 /** Balança (ESPEC-v2 §8): `left` e `right` são células de `cells`, com `topLevel: false`. */

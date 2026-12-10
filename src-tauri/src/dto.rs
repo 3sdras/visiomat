@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
 use crate::engine::ops::Module;
-use crate::engine::scene::{Equation, Known, Level, Opened, Scene, Status, Verdict};
+use crate::engine::scene::{Equation, Game, Known, Level, Opened, Scene, Status, Verdict};
 use crate::engine::script::Script;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -54,6 +54,7 @@ impl From<OpDto> for Op {
 pub enum ModuleDto {
     Integers,
     Algebra,
+    Mystery,
 }
 
 impl From<ModuleDto> for Module {
@@ -61,6 +62,7 @@ impl From<ModuleDto> for Module {
         match m {
             ModuleDto::Integers => Module::Integers,
             ModuleDto::Algebra => Module::Algebra,
+            ModuleDto::Mystery => Module::Mystery,
         }
     }
 }
@@ -69,9 +71,33 @@ impl From<Module> for ModuleDto {
     fn from(m: Module) -> ModuleDto {
         match m {
             Module::Algebra => ModuleDto::Algebra,
+            Module::Mystery => ModuleDto::Mystery,
             _ => ModuleDto::Integers,
         }
     }
+}
+
+/// Caixa-mistério (ESPEC-v2 §9): a caixa é `?` nos textos de matemática; `2x` vira `2 × ?`.
+fn mystery_math(s: &str) -> String {
+    let mut out = String::new();
+    let mut prev = ' ';
+    for c in s.chars() {
+        if c == 'x' {
+            if prev.is_ascii_digit() {
+                out.push_str(" × ");
+            }
+            out.push('?');
+        } else {
+            out.push(c);
+        }
+        prev = c;
+    }
+    out
+}
+
+/// Mensagens de status: só o `x =` do veredito (as palavras têm "x", como "expressão").
+fn mystery_status(s: &str) -> String {
+    s.replace("x =", "? =")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -121,7 +147,43 @@ pub struct SceneDto {
     pub module: ModuleDto,
     pub cells: Vec<CellDto>,
     pub equations: Vec<EquationDto>,
+    /// Só no módulo Caixa-mistério.
+    pub game: Option<GameDto>,
     pub status: StatusDto,
+}
+
+/// Placar da Caixa-mistério; `secret` só depois do acerto.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GameDto {
+    pub level: u8,
+    pub score: u32,
+    pub streak: u32,
+    pub active: bool,
+    pub solved: bool,
+    pub secret: Option<i64>,
+}
+
+impl From<&Game> for GameDto {
+    fn from(g: &Game) -> Self {
+        GameDto {
+            level: g.level,
+            score: g.score,
+            streak: g.streak,
+            active: g.active(),
+            solved: g.solved(),
+            secret: g.revealed(),
+        }
+    }
+}
+
+/// Resposta de `guess`: errou → `correct` falso, sem roteiros; acertou → um roteiro por lado aberto.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct GuessDto {
+    pub scene: SceneDto,
+    /// Acertou: a cena com os lados montados em `[? = s]`, de onde parte a abertura.
+    pub assembled: Option<SceneDto>,
+    pub correct: bool,
+    pub reactions: Vec<ReactionDto>,
 }
 
 /// Balança (ESPEC-v2 §8): `left` e `right` são células da lista (`topLevel: false`).
@@ -173,6 +235,13 @@ impl From<Status> for StatusDto {
 }
 
 impl CellDto {
+    /// Textos com `?` no lugar de `x` (Caixa-mistério).
+    pub fn mystery(&mut self) {
+        self.label = mystery_math(&self.label);
+        self.value = mystery_math(&self.value);
+        self.op_symbol = self.op_symbol.as_deref().map(mystery_math);
+    }
+
     pub fn new(cell: &Cell, top_level: bool) -> Self {
         let (kind, children, op_symbol) = match &cell.state {
             CellState::Loose => (CellKind::Loose, vec![], None),
@@ -220,12 +289,29 @@ impl SceneDto {
             .map(|c| CellDto::new(c, top.contains(&c.id)))
             .collect();
         let equations = scene.equations().map(|e| EquationDto::new(scene, e)).collect();
-        SceneDto {
+        let mut dto = SceneDto {
             module: scene.module().into(),
             cells,
             equations,
+            game: None,
             status,
+        };
+        if scene.module() == Module::Mystery {
+            dto.game = Some(scene.game().into());
+            dto.status.message = mystery_status(&dto.status.message);
+            for c in &mut dto.cells {
+                c.mystery();
+            }
+            for e in &mut dto.equations {
+                e.label = mystery_math(&e.label);
+                // Quem confere aqui é o palpite.
+                e.checkable = false;
+                if let Some(v) = &mut e.verdict {
+                    v.message = mystery_status(&v.message);
+                }
+            }
         }
+        dto
     }
 }
 

@@ -24,6 +24,8 @@ pub fn run() {
             commands::evaluate,
             commands::assemble_equation,
             commands::check_equation,
+            commands::new_challenge,
+            commands::guess,
             commands::open_cell,
         ])
         .run(tauri::generate_context!())

@@ -1,11 +1,52 @@
 <script lang="ts">
+  import type { Assembly } from "$lib/assembly";
   import { app } from "$lib/state.svelte";
   import type { SceneView } from "$lib/canvas/view";
 
-  let { view }: { view: SceneView } = $props();
+  let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
+
+  const game = $derived(app.scene.game);
+  /** Campo numérico: o Svelte entrega número, ou null quando vazio. */
+  let guess = $state<number | null>(null);
+
+  function submit(e: SubmitEvent) {
+    e.preventDefault();
+    if (guess === null || !Number.isInteger(guess)) return;
+    assembly.guess(guess);
+    guess = null;
+  }
 </script>
 
 <aside class="panel">
+  {#if game}
+    <section class="game">
+      <h2>Caixa-mistério</h2>
+      <div class="levels" role="group" aria-label="Nível">
+        {#each [1, 2, 3, 4] as n (n)}
+          <button
+            class:selected={game.level === n}
+            title="Novo desafio do nível {n}"
+            disabled={app.locked}
+            onclick={() => assembly.newChallenge(n)}>{n}</button
+          >
+        {/each}
+      </div>
+      <p class="score"><span>Pontos <b>{game.score}</b></span><span>Sequência <b>{game.streak}</b></span></p>
+      <form onsubmit={submit}>
+        <input
+          type="number"
+          placeholder="Quanto vale ?"
+          aria-label="Palpite"
+          bind:value={guess}
+          disabled={app.locked || !game.active || game.solved}
+        />
+        <button disabled={app.locked || !game.active || game.solved}>Chutar</button>
+      </form>
+      <button class="new" disabled={app.locked} onclick={() => assembly.newChallenge(game.level)}
+        >Novo desafio</button
+      >
+    </section>
+  {/if}
   <h2>Na cena</h2>
   {#if app.topLevel.length === 0 && app.scene.equations.length === 0}
     <p class="empty">Nenhuma célula. Use o teclado numérico à esquerda.</p>
@@ -88,6 +129,62 @@
   }
   button.selected {
     border-color: var(--accent);
+  }
+  .game {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .levels {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .levels button {
+    align-items: center;
+    padding: 6px 0;
+    font-weight: 600;
+  }
+  .score {
+    display: flex;
+    justify-content: space-between;
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .score b {
+    color: var(--text);
+  }
+  form {
+    display: flex;
+    gap: 6px;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+  }
+  form button {
+    width: auto;
+    align-items: center;
+    font-weight: 600;
+  }
+  .new {
+    align-items: center;
+    font-weight: 600;
+  }
+  button:disabled {
+    color: var(--muted);
+    cursor: default;
   }
   .label {
     font-size: 16px;

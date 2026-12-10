@@ -28,6 +28,8 @@ const ramp = ([a, b]: readonly [number, number], px: number) => Math.min(1, Math
 /** Gera sob demanda e guarda uma textura por (sinal, grau, nível, peça, conteúdo conhecido). */
 export class GlobArt {
   private cache = new Map<string, Texture>();
+  /** Letra da caixa: `x`, ou `?` na Caixa-mistério (ESPEC-v2 §9). */
+  letter = "x";
 
   constructor(private renderer: Renderer) {}
 
@@ -35,7 +37,7 @@ export class GlobArt {
     if (detail === "block") part = "whole";
     // O conteúdo só aparece no corpo da caixa aberta.
     const inside = detail === "open" && part !== "lid" && known ? `k${known.count}${known.flip}` : "";
-    const key = degree === 0 ? `${sign}0` : `${sign}${degree}${detail}${part}${inside}`;
+    const key = degree === 0 ? `${sign}0` : `${sign}${degree}${detail}${part}${inside}${this.letter}`;
     let t = this.cache.get(key);
     if (t) return t;
     if (degree === 0) {
@@ -45,10 +47,10 @@ export class GlobArt {
     } else {
       const target =
         detail === "block"
-          ? block(sign, degree)
+          ? block(sign, degree, this.letter)
           : detail === "open"
             ? this.open(sign, degree, known, part)
-            : closed(sign, degree, part);
+            : closed(sign, degree, part, this.letter);
       // Mesmo quadro nos três níveis: as camadas de um item ficam alinhadas.
       const h = BOX / 2 + 1;
       t = this.renderer.generateTexture({
@@ -260,22 +262,22 @@ function wrapping(sign: Sign, degree: number, ghost: boolean, part: Part = "whol
   return c;
 }
 
-/** Caixa fechada: a embalagem com a letra `x`. */
-function closed(sign: Sign, degree: number, part: Part) {
+/** Caixa fechada: a embalagem com a letra (`x` ou `?`). */
+function closed(sign: Sign, degree: number, part: Part, letter: string) {
   const c = wrapping(sign, degree, false, part);
   if (part === "lid") return c;
-  const x = label("x", 21, 0xffffff, true);
+  const x = label(letter, 21, 0xffffff, true);
   x.position.set(degree >= 2 ? 3 : 0, LID / 2 + 1);
   c.addChild(x);
   return c;
 }
 
 /** Bloco (caixa pequena na tela): quadrado liso com `x`, `x²`… grande. */
-function block(sign: Sign, degree: number) {
+function block(sign: Sign, degree: number, letter: string) {
   const h = BOX / 2;
   const c = new Container();
   c.addChild(new Graphics().roundRect(-h + 1, -h + 1, BOX - 2, BOX - 2, 7).fill(color(sign)));
-  const text = degree >= 2 ? `x${SUPERSCRIPT[degree]}` : "x";
+  const text = degree >= 2 ? `${letter}${SUPERSCRIPT[degree]}` : letter;
   c.addChild(label(text, degree >= 2 ? 24 : 28, 0xffffff, true));
   return c;
 }

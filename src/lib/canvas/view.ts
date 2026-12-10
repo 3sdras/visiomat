@@ -65,6 +65,8 @@ export class SceneView {
   private views = new Map<number, CellView | EquationView>();
   private cells: CellDto[] = [];
   private equations: EquationDto[] = [];
+  /** Letra das caixas: `?` na Caixa-mistério. */
+  private letter = "x";
   private picked: number | null = null;
   private candidates = false;
   private hovered: number | null = null;
@@ -106,6 +108,7 @@ export class SceneView {
     this.app = app;
     host.appendChild(app.canvas);
     this.art = new GlobArt(app.renderer);
+    this.art.letter = this.letter;
     app.stage.addChild(this.world);
     app.stage.eventMode = "static";
     app.stage.hitArea = app.screen;
@@ -150,6 +153,22 @@ export class SceneView {
     this.picked = picked;
     this.candidates = candidates;
     this.sync();
+  }
+
+  /** Troca a letra das caixas; as vistas são refeitas com a letra nova. */
+  setLetter(letter: string) {
+    if (letter === this.letter) return;
+    this.letter = letter;
+    if (!this.art) return;
+    this.art.letter = letter;
+    for (const v of this.views.values()) v.destroy();
+    this.views.clear();
+    this.sync();
+  }
+
+  /** Centro da vista, em coordenadas da cena. */
+  center() {
+    return this.camera?.center() ?? { x: 0, y: 0 };
   }
 
   freeze() {

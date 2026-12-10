@@ -249,7 +249,7 @@ impl Scene {
                 .any(|e| e.left == id || e.right == id)
     }
 
-    fn is_assembled(&self, id: CellId) -> bool {
+    pub(super) fn is_assembled(&self, id: CellId) -> bool {
         matches!(
             self.cells.get(&id).map(|c| &c.state),
             Some(CellState::Assembled { .. })
@@ -257,7 +257,7 @@ impl Scene {
     }
 
     /// Mãe montada `a op b` no lugar de `a`.
-    fn mother_over(&mut self, op: Op, a: CellId, b: CellId) -> CellId {
+    pub(super) fn mother_over(&mut self, op: Op, a: CellId, b: CellId) -> CellId {
         let (ca, cb) = (&self.cells[&a], &self.cells[&b]);
         let expr = compose(Some(op), ca, Some(cb));
         let (x, y) = (ca.x, ca.y);

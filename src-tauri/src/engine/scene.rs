@@ -8,8 +8,10 @@ use super::q::Q;
 use super::script::{Script, Step};
 
 mod equation;
+mod mystery;
 
 pub use equation::{Equation, Verdict};
+pub use mystery::{Game, Guess};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -75,6 +77,8 @@ pub struct Scene {
     cells: BTreeMap<CellId, Cell>,
     /// Balanças (ESPEC-v2 §8): itens de nível superior com dois lados; ids no mesmo espaço das células.
     equations: BTreeMap<CellId, Equation>,
+    /// Placar e rodada do módulo Caixa-mistério (ESPEC-v2 §9).
+    game: Game,
     next_cell: u64,
     next_glob: u64,
 }
