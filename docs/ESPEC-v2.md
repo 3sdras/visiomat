@@ -105,6 +105,11 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
   3. `Consume` (B);
   4. n − 1 multiplicações em sequência dentro da mesma mãe, cada uma com o roteiro do × (resultado acumulado × próxima cópia);
   5. `Collapse`.
+
+  Na tela, cada cópia vinda do expoente é um fator com moldura própria (a mãe mostra `2 2 2`). Em cada
+  multiplicação, ficam acesos só o produto acumulado e o fator em ação; os que esperam a vez ficam esmaecidos, e as
+  cópias nascem logo depois do fator em ação. O `Merge` junta o produto num fator emoldurado no começo da fila:
+  `2 2 2` → `4 2` → `8`. O front reconhece a potência pelo símbolo `^` da mãe; o × comum não muda.
 - **÷ com caixas**:
   1. `Wrap`;
   2. `MakeGroups` (b);

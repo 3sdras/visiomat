@@ -137,6 +137,14 @@ export class Reaction {
   private delay = new Map<number, number>();
   private finish: (() => void) | null = null;
   private stepping = false;
+  /**
+   * Potência: as cópias vindas do expoente e o produto acumulado são fatores emoldurados; durante
+   * cada multiplicação, os fatores que ainda esperam a vez ficam esmaecidos.
+   */
+  private power: boolean;
+  private exponentBin: string | null;
+  private factors = new Set<string>();
+  private dimmed = new Set<string>();
   /** Passo a passo: avisa a pausa depois da fase `n` de `total` (null ao seguir). */
   onWait: ((step: { n: number; total: number } | null) => void) | null = null;
 
@@ -153,6 +161,9 @@ export class Reaction {
     private known: Known | null = null,
   ) {
     this.phases = chunk(script);
+    this.power = snap.opSymbol === "^";
+    this.exponentBin = this.power && snap.children[1] ? `c${snap.children[1].id}` : null;
+    if (this.power && snap.children[0]) this.factors.add(`c${snap.children[0].id}`);
     this.d = this.phases.length > 12 ? 0.35 : 0.5;
     this.box.w = snap.width;
     this.box.h = snap.height;
@@ -269,7 +280,12 @@ export class Reaction {
           case "merge": {
             // Para dentro de um filho (soma) ou da própria mãe (produto).
             const child = this.bins.some((b) => b.key === `c${step.into}`);
-            this.move(step.globs, child ? `c${step.into}` : `m${step.into}`, child ? "cell" : "none");
+            if (child) this.move(step.globs, `c${step.into}`, "cell");
+            else if (this.power) {
+              // O produto acumulado vira o primeiro fator da próxima multiplicação.
+              this.move(step.globs, `m${step.into}`, "cell", true);
+              this.factors.add(`m${step.into}`);
+            } else this.move(step.globs, `m${step.into}`, "none");
             break;
           }
           case "annihilate":
@@ -361,11 +377,34 @@ export class Reaction {
     });
   }
 
-  private move(ids: number[], key: string, frame: FrameKind) {
+  /** `first`: um agrupamento novo entra no começo da fila, não no fim. */
+  private move(ids: number[], key: string, frame: FrameKind, first = false) {
     this.detach(ids);
     const target = this.bins.find((b) => b.key === key);
     if (target) target.globs.push(...ids);
+    else if (first) this.bins.unshift({ key, frame, globs: [...ids] });
     else this.bins.push({ key, frame, globs: [...ids] });
+  }
+
+  private binOf(glob: number) {
+    return this.bins.find((b) => b.globs.includes(glob))?.key;
+  }
+
+  /** Esmaece os fatores fora de `active` e reacende os que entraram em ação. */
+  private dimWaiting(active: Set<string | undefined>, t: number) {
+    const present = new Set(this.bins.map((b) => b.key));
+    const waiting = new Set([...this.factors].filter((k) => present.has(k) && !active.has(k)));
+    const globsOf = (k: string) => this.bins.find((b) => b.key === k)?.globs ?? [];
+    for (const k of [...this.dimmed]) {
+      if (waiting.has(k)) continue;
+      this.dimmed.delete(k);
+      this.tl.to(this.spritesOf(globsOf(k)), { alpha: 1, duration: this.d * 0.3 }, t);
+    }
+    for (const k of waiting) {
+      if (this.dimmed.has(k)) continue;
+      this.dimmed.add(k);
+      this.tl.to(this.spritesOf(globsOf(k)), { alpha: 0.35, duration: this.d * 0.3 }, t);
+    }
   }
 
   private flip(id: number, t: number) {
@@ -405,7 +444,23 @@ export class Reaction {
       this.tl.to(s, { alpha: 1, duration: this.d * 0.3 }, t);
       this.tl.fromTo(s.scale, { x: 0.4, y: 0.4 }, { x: 1, y: 1, duration: this.d * 0.3 }, t);
     });
-    this.bins.push({ key: `k${trigger}`, frame: "group", globs: [...created] });
+    if (!this.power) {
+      this.bins.push({ key: `k${trigger}`, frame: "group", globs: [...created] });
+      return;
+    }
+    const at = this.binOf(trigger);
+    if (at === this.exponentBin) {
+      // Cópia de A nascida de um ponto do expoente: mais um fator.
+      this.bins.push({ key: `f${trigger}`, frame: "cell", globs: [...created] });
+      this.factors.add(`f${trigger}`);
+      return;
+    }
+    // Multiplicação encadeada: acesos só o acumulado e o fator em ação; as cópias nascem logo
+    // depois do fator, antes dos que esperam.
+    this.dimWaiting(new Set([at, this.binOf(source[0])]), t);
+    let i = this.bins.findIndex((b) => b.key === at) + 1;
+    while (i > 0 && i < this.bins.length && this.bins[i].key.startsWith("k")) i++;
+    this.bins.splice(i > 0 ? i : this.bins.length, 0, { key: `k${trigger}`, frame: "group", globs: [...created] });
   }
 
   private texture(id: number) {
@@ -612,7 +667,8 @@ export class Reaction {
         this.frames.set(b.key, f);
         this.frameLayer.addChild(f.g);
       }
-      this.tl.to(f.r, { ...rect, a: 1, duration: dur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
+      const a = this.dimmed.has(b.key) ? 0.35 : 1;
+      this.tl.to(f.r, { ...rect, a, duration: dur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
     }
 
     // Muitos glóbulos: cada agrupamento anda junto, como um bloco.
