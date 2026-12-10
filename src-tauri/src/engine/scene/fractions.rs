@@ -324,7 +324,7 @@ mod tests {
         let (a, b) = (pieces(&mut s, 5, 6), pieces(&mut s, 1, 2));
         let (m, _) = run(&mut s, a, Op::Sub, b);
         assert_eq!(sizes(&s, m), vec![(6, Sign::Pos); 2]);
-        assert_eq!(s.cell(m).unwrap().label(), "5/6 − 1/2 = 1/3");
+        assert_eq!(s.cell(m).unwrap().label(), "5/6 − 1/2 = 2/6", "o rótulo diz o que as peças mostram");
 
         let (a, b) = (pieces(&mut s, 3, 4), s.create_cell(1, 0.0, 0.0).unwrap());
         let (m, _) = run(&mut s, a, Op::Sub, b);
@@ -507,6 +507,14 @@ mod tests {
         let (m, _) = run(&mut s, a, Op::Mul, b);
         assert_eq!(sizes(&s, m), vec![(2, Sign::Pos); 3]);
         assert_eq!(s.cell(m).unwrap().label(), "3 × 1/2 = 3/2");
+
+        let (a, b) = (pieces(&mut s, 3, 4), pieces(&mut s, 5, 3));
+        let (m, _) = run(&mut s, a, Op::Mul, b);
+        assert_eq!(sizes(&s, m), vec![(12, Sign::Pos); 15]);
+        assert_eq!(s.cell(m).unwrap().label(), "3/4 × 5/3 = 15/12");
+        assert_eq!(s.cell(m).unwrap().value, Poly::from(q(5, 4)));
+        transform(&mut s, m, |s| s.simplify(m));
+        assert_eq!(s.cell(m).unwrap().label(), "3/4 × 5/3 = 15/12", "Simplificar não muda o rótulo");
 
         let (a, b) = (pieces(&mut s, 1, 2), pieces(&mut s, 1, 3));
         let (m, _) = run(&mut s, a, Op::Mul, b);

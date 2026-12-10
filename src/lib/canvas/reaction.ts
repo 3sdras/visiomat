@@ -151,6 +151,8 @@ export class Reaction {
   private frameLayer = new Container();
   private globLayer = new Container();
   private box = { w: 0, h: 0, dashed: true };
+  /** Tamanho que a caixa terá ao fim do que já está na linha do tempo. */
+  private size = { w: 0, h: 0 };
   private label: Pill;
   private fading: Container[] = [];
   /** Frações: devagar, com legenda, cortes e rótulos das filhas até a junção (ESPEC-v3 §6). */
@@ -211,6 +213,7 @@ export class Reaction {
     this.d = slow ? (this.phases.length > 12 ? 0.7 : 1) : this.phases.length > 12 ? 0.35 : 0.5;
     this.box.w = snap.width;
     this.box.h = snap.height;
+    this.size = { w: snap.width, h: snap.height };
     // Lupa e Juntar: a própria célula, de borda cheia e sem filho emoldurado.
     const solo = snap.solo === true;
     if (solo) this.box.dashed = false;
@@ -372,6 +375,8 @@ export class Reaction {
             break;
           case "consume":
             this.vanish(step.globs, t);
+            // Frações: os fatores foram usados; seus rótulos e o sinal não apontam mais nada.
+            if (this.slow) this.fadeLabels(t);
             layoutAt = Math.max(layoutAt, d * 0.35);
             break;
           case "makeGroups":
@@ -812,9 +817,13 @@ export class Reaction {
     const lay = collapse ? this.collapsed() : this.arrange();
     const ease = collapse ? (this.slow ? "power2.inOut" : "elastic.out(1, 0.75)") : this.slow ? "power2.inOut" : "back.out(1.4)";
     const { width, height } = lay;
+    // Frações: a caixa que encolhe espera a última peça sair do lugar antigo.
+    const shrink = this.slow && spread > 0 && width <= this.size.w && height <= this.size.h;
+    const boxAt = shrink ? at + spread : at;
+    this.size = { w: width, h: height };
     // A legenda, enquanto à vista, também precisa caber.
-    this.tl.call(() => this.onSize?.(Math.max(width, this.faded ? 0 : (this.caption?.c.width ?? 0)), height), [], at);
-    this.tl.to(this.box, { w: lay.width, h: lay.height, duration: boxDur, ease: "back.out(1.2)", onUpdate: this.drawBody }, at);
+    this.tl.call(() => this.onSize?.(Math.max(width, this.faded ? 0 : (this.caption?.c.width ?? 0)), height), [], boxAt);
+    this.tl.to(this.box, { w: width, h: height, duration: shrink ? dur : boxDur, ease: this.slow ? ease : "back.out(1.2)", onUpdate: this.drawBody }, boxAt);
     if (collapse) {
       this.tl.call(() => {
         this.box.dashed = false;
@@ -844,7 +853,8 @@ export class Reaction {
         this.frameLayer.addChild(f.g);
       }
       const a = this.dimmed.has(b.key) ? 0.35 : 1;
-      this.tl.to(f.r, { ...rect, a, duration: boxDur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
+      // Frações: a moldura anda no mesmo passo das peças, sem se descolar delas.
+      this.tl.to(f.r, { ...rect, a, duration: boxDur, ease: this.slow ? ease : "back.out(1.2)", onUpdate: f.draw }, at);
       // O rótulo da filha acompanha a moldura.
       const p = this.pills.get(b.key)?.pill;
       if (p) this.tl.to(p.c, { x: rect.x, y: rect.y + rect.h / 2 + 8 + p.h / 2, duration: dur, ease: "power2.inOut" }, at);
@@ -922,7 +932,7 @@ export class Reaction {
       this.container.addChild(this.caption.c);
       this.drawBody();
       this.tl.to(this.caption.c, { alpha: 1, duration: 0.6 }, at);
-      const { w, h } = this.box;
+      const { w, h } = this.size;
       const width = this.caption.c.width;
       this.tl.call(() => this.onSize?.(Math.max(w, width), h), [], at);
       at += SLOW.caption;

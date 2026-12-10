@@ -458,6 +458,9 @@ impl Scene {
             op,
             children,
             script: built.script.clone(),
+            pieces: (self.module == Module::Fractions)
+                .then(|| ops::pieces_text(&m.globs))
+                .flatten(),
         };
         if let Some((r, id)) = remainder {
             let state = CellState::Evaluated {

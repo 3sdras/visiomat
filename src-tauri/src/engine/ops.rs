@@ -331,6 +331,18 @@ pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool, next_glob:
 }
 
 /// Nome das peças de 1/`parts`, no plural.
+/// `n/p` quando o resultado é só de peças de 1/p (p > 1), sem simplificar: o rótulo diz o
+/// que o desenho mostra. Tamanhos misturados: None (vale o valor).
+pub fn pieces_text(globs: &[Glob]) -> Option<String> {
+    let parts = globs.first()?.parts;
+    if parts == 1 || globs.iter().any(|g| g.parts != parts || g.degree != 0) {
+        return None;
+    }
+    let n: i64 = globs.iter().map(|g| if g.sign == Sign::Neg { -1 } else { 1 }).sum();
+    let minus = if n < 0 { "−" } else { "" };
+    Some(format!("{minus}{}/{parts}", n.unsigned_abs()))
+}
+
 pub fn piece_name(parts: u8) -> String {
     match parts {
         1 => "inteiros".into(),

@@ -56,6 +56,8 @@ pub struct History {
     pub op: Option<Op>,
     pub children: Vec<CellSnapshot>,
     pub script: Script,
+    /// Resultado como as peças o mostram (módulo Frações): `15/12`, não `5/4` (ESPEC-v3 §6).
+    pub pieces: Option<String>,
 }
 
 /// Cópia completa do filho no momento da avaliação, com a própria história (abertura recursiva).
@@ -94,7 +96,10 @@ impl Cell {
             },
             // `x²` em vez de `x² = x²` (ESPEC-v2 §4.1).
             None if expr.to_string() == self.value.to_string() => expr.to_string(),
-            None => format!("{expr} = {}", self.value),
+            None => match &history.pieces {
+                Some(p) => format!("{expr} = {p}"),
+                None => format!("{expr} = {}", self.value),
+            },
         }
     }
 
