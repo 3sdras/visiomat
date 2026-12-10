@@ -5,7 +5,9 @@
   import { app } from "$lib/state.svelte";
   import { SceneView } from "$lib/canvas/view";
   import type { OpName } from "$lib/types";
+  import { nextStep, prevStep } from "$lib/lessons";
   import Canvas from "$lib/components/Canvas.svelte";
+  import Lesson from "$lib/components/Lesson.svelte";
   import Panel from "$lib/components/Panel.svelte";
   import StatusBar from "$lib/components/StatusBar.svelte";
   import Toolbar from "$lib/components/Toolbar.svelte";
@@ -32,6 +34,15 @@
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
     const k = e.key;
+    // Modo Por quê? (ESPEC-v4 §2): só avançar e voltar.
+    if (app.why) {
+      if (e.metaKey || e.ctrlKey) return;
+      if (k === " " || k === "ArrowRight" || k === "Enter") nextStep();
+      else if (k === "ArrowLeft") prevStep();
+      else return;
+      e.preventDefault();
+      return;
+    }
     // Desfazer e refazer (ESPEC-v3 §4).
     if ((e.metaKey || e.ctrlKey) && (k === "z" || k === "Z") && !app.isolation) {
       if (e.shiftKey) assembly.redo();
@@ -69,8 +80,16 @@
 
 <div class="app">
   <Toolbar {view} {assembly} />
-  <Canvas {view} {isolation} />
-  <Panel {view} {assembly} />
+  <!-- A cena fica montada por baixo da aula: voltar a ela não recria nada. -->
+  <div class="main">
+    <Canvas {view} {isolation} />
+    {#if app.why}
+      <div class="over"><Lesson /></div>
+    {/if}
+  </div>
+  {#if !app.why}
+    <Panel {view} {assembly} />
+  {/if}
   <StatusBar {assembly} />
 </div>
 
@@ -83,6 +102,17 @@
     color: #e8ecf4;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     user-select: none;
+  }
+  .main {
+    position: relative;
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+  }
+  .over {
+    position: absolute;
+    inset: 0;
+    display: grid;
   }
   .app {
     --panel: #151a24;

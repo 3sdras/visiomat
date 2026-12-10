@@ -15,6 +15,11 @@ impl Q {
         Q { num: n, den: 1 }
     }
 
+    /// `num/den` normalizada; `den` > 0.
+    pub fn new(num: i64, den: u64) -> Q {
+        Q::normalized(i128::from(num), i128::from(den)).expect("cabe em i64")
+    }
+
     pub fn is_integer(self) -> bool {
         self.den == 1
     }

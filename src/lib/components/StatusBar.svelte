@@ -19,6 +19,7 @@
   {#if app.checkTarget && !app.error}
     <button title="Substituir x nos lados originais da balança" onclick={() => assembly.check()}>Conferir</button>
   {/if}
+  {#if !app.why}
   <div class="speed" role="group" aria-label="Velocidade">
     <span class="label">Velocidade</span>
     {#each speeds as { speed, label, title } (speed)}
@@ -36,6 +37,7 @@
       onclick={() => (app.stepping = !app.stepping)}>Passo a passo</button
     >
   </div>
+  {/if}
 </footer>
 
 <style>

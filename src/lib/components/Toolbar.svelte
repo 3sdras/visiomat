@@ -2,7 +2,8 @@
   import type { Assembly } from "$lib/assembly";
   import type { SceneView } from "$lib/canvas/view";
   import { OP_SYMBOL, app } from "$lib/state.svelte";
-  import type { Module, OpName } from "$lib/types";
+  import { startLesson } from "$lib/lessons";
+  import type { Module, OpName, Topic } from "$lib/types";
 
   let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
 
@@ -30,6 +31,39 @@
   const PIECE_NAME = ["", "inteiro", "meio", "terço", "quarto", "quinto", "sexto", "sétimo", "oitavo", "nono", "décimo", "onze avos", "doze avos"];
   const pieces = Array.from({ length: 12 }, (_, i) => i + 1);
 
+  // Modo Por quê? (ESPEC-v4 §2).
+  const topics: { topic: Topic; label: string; op: string }[] = [
+    { topic: "fractionOfFraction", label: "Fração de fração", op: "×" },
+    { topic: "divideByWhole", label: "Dividir por um inteiro", op: "÷" },
+    { topic: "divideByFraction", label: "Dividir por uma fração", op: "÷" },
+  ];
+  const params = $derived(app.params[app.topic]);
+  const topicOp = $derived(topics.find((t) => t.topic === app.topic)?.op ?? "");
+
+  function chooseModule(module: Module) {
+    app.why = false;
+    app.error = null;
+    assembly.setModule(module);
+  }
+
+  function chooseWhy() {
+    app.why = true;
+    app.error = null;
+  }
+
+  function chooseTopic(topic: Topic) {
+    app.topic = topic;
+    app.error = null;
+  }
+
+  /** As setas só limitam a faixa; quem decide se vale é o Rust. */
+  function bump(side: "a" | "b", i: 0 | 1, delta: number) {
+    const v = app.params[app.topic][side];
+    const max = i === 0 ? 30 : 10;
+    v[i] = Math.min(max, Math.max(1, v[i] + delta));
+    app.error = null;
+  }
+
   const kind = $derived(app.mode.kind);
   /** Uma célula (não uma balança) escolhida: pode virar o lado esquerdo de uma balança. */
   const pickedCell = $derived(app.mode.kind === "picked" && !app.equation(app.mode.a));
@@ -47,13 +81,58 @@
     {#each modules as { module, label } (module)}
       <button
         title="Módulo {label}"
-        class:active={app.scene.module === module}
-        aria-pressed={app.scene.module === module}
+        class:active={!app.why && app.scene.module === module}
+        aria-pressed={!app.why && app.scene.module === module}
         disabled={app.locked}
-        onclick={() => assembly.setModule(module)}>{label}</button
+        onclick={() => chooseModule(module)}>{label}</button
       >
     {/each}
+    <button
+      class="why"
+      title="Por quê? Aulas sobre dúvidas que sempre aparecem"
+      class:active={app.why}
+      aria-pressed={app.why}
+      disabled={app.locked}
+      onclick={chooseWhy}>Por quê?</button
+    >
   </div>
+
+  {#snippet number(side: "a" | "b", i: 0 | 1, title: string)}
+    <div class="stepper">
+      <button title="Diminuir o {title}" aria-label="Diminuir o {title}" onclick={() => bump(side, i, -1)}>−</button>
+      <span>{params[side][i]}</span>
+      <button title="Aumentar o {title}" aria-label="Aumentar o {title}" onclick={() => bump(side, i, 1)}>+</button>
+    </div>
+  {/snippet}
+  {#snippet fraction(side: "a" | "b")}
+    <div class="fracEdit">
+      {@render number(side, 0, "numerador")}
+      <hr class="bar" />
+      {@render number(side, 1, "denominador")}
+    </div>
+  {/snippet}
+
+  {#if app.why}
+    <hr />
+    <h2>Tema</h2>
+    <div class="topics">
+      {#each topics as { topic, label } (topic)}
+        <button class:active={app.topic === topic} aria-pressed={app.topic === topic} onclick={() => chooseTopic(topic)}
+          >{label}</button
+        >
+      {/each}
+    </div>
+    <hr />
+    <h2>Números</h2>
+    {@render fraction("a")}
+    <div class="opSign">{topicOp}</div>
+    {#if app.topic === "divideByWhole"}
+      {@render number("b", 0, "divisor")}
+    {:else}
+      {@render fraction("b")}
+    {/if}
+    <button class="start" onclick={startLesson}>Começar</button>
+  {:else}
 
   <div class="icons">
     <button
@@ -232,6 +311,7 @@
       >
     </div>
   {/if}
+  {/if}
 </nav>
 
 <style>
@@ -278,7 +358,7 @@
   .icons button {
     display: grid;
     place-items: center;
-    height: 34px;
+    height: 30px;
     padding: 0;
   }
   svg {
@@ -305,7 +385,7 @@
     gap: 6px;
   }
   .key {
-    height: 40px;
+    height: 36px;
     font-size: 20px;
   }
   .key.zero {
@@ -357,10 +437,62 @@
     gap: 6px;
   }
   /* Sem padding: numa janela baixa a barra de rolagem estreita a barra e não pode cortar o nome. */
+  /* Cinco módulos em três linhas: mais baixos, para a barra do Frações caber em 1280×800. */
   .modules button {
-    height: 32px;
+    height: 28px;
     padding: 0;
     font-size: 13px;
+  }
+  .modules .why {
+    grid-column: span 2;
+  }
+  .topics {
+    display: grid;
+    gap: 6px;
+  }
+  .topics button {
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  .fracEdit {
+    display: grid;
+    gap: 4px;
+  }
+  .fracEdit .bar {
+    margin: 0 18px;
+    border-top: 2px solid var(--text);
+  }
+  .stepper {
+    display: grid;
+    grid-template-columns: 34px 1fr 34px;
+    align-items: center;
+    gap: 4px;
+  }
+  .stepper button {
+    height: 32px;
+    padding: 0;
+    font-size: 18px;
+  }
+  .stepper span {
+    text-align: center;
+    font-size: 22px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .opSign {
+    text-align: center;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .start {
+    height: 40px;
+    margin-top: 6px;
+    border-color: var(--accent);
+    color: var(--accent);
+    font-size: 16px;
   }
   /* Três por linha em todos os módulos, para a barra caber em 1280×800 sem rolar. */
   .ops {

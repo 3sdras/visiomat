@@ -6,7 +6,8 @@ use std::sync::Mutex;
 use tauri::State;
 
 use crate::dto::{
-    EvalDto, GuessDto, LevelDto, ModuleDto, OpDto, OpenDto, ReactionDto, SceneDto, StatusDto,
+    EvalDto, GuessDto, LessonDto, LevelDto, ModuleDto, OpDto, OpenDto, ReactionDto, SceneDto,
+    StatusDto, TopicDto, frac,
 };
 use crate::engine::cell::CellId;
 use crate::engine::ops::Module;
@@ -202,6 +203,21 @@ pub fn create_cell(
     parts: Option<u8>,
 ) -> SceneDto {
     with_scene(state, |s| s.create_pieces(value, parts.unwrap_or(1), x, y))
+}
+
+/// Modo Por quê? (ESPEC-v4): a aula de um tema; não toca nas cenas.
+#[tauri::command]
+pub fn lesson(topic: TopicDto, a: [u32; 2], b: [u32; 2]) -> LessonDto {
+    match crate::engine::lesson::build(topic.into(), frac(a), frac(b)) {
+        Ok(lesson) => LessonDto {
+            lesson: Some(lesson),
+            error: None,
+        },
+        Err(e) => LessonDto {
+            lesson: None,
+            error: Some(e),
+        },
+    }
 }
 
 /// Lupa (ESPEC-v2 §10.1): uma reação da própria célula.

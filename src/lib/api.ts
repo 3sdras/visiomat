@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EvalDto, GuessDto, Module, OpenDto, OpName, SceneDto } from "./types";
+import type { EvalDto, GuessDto, LessonDto, Module, OpenDto, OpName, SceneDto, Topic } from "./types";
 
 export const setModule = (module: Module) => invoke<SceneDto>("set_module", { module });
 
@@ -61,3 +61,7 @@ export const evaluate = (mother: number) => invoke<EvalDto>("evaluate", { mother
 
 /** `mother` pode ser uma balança (um roteiro por lado). `path`: item de nível superior seguido dos filhos abertos dentro dele. */
 export const openCell = (path: number[]) => invoke<OpenDto>("open_cell", { path });
+
+/** Modo Por quê? (ESPEC-v4): `a` e `b` são `[numerador, denominador]`. */
+export const lesson = (topic: Topic, a: [number, number], b: [number, number]) =>
+  invoke<LessonDto>("lesson", { topic, a, b });

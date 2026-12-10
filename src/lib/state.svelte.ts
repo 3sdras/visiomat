@@ -1,4 +1,4 @@
-import type { CellDto, EquationDto, Level, Module, OpenedDto, OpName, SceneDto, StatusDto } from "./types";
+import type { CellDto, EquationDto, Lesson, Level, Module, OpenedDto, OpName, SceneDto, StatusDto, Topic } from "./types";
 
 export type Tool = "select" | "zoom";
 
@@ -9,6 +9,10 @@ const SPEED_KEY = "visiomat.speed";
 const STEPPING_KEY = "visiomat.stepping";
 const MODULE_KEY = "visiomat.module";
 const PANEL_KEY = "visiomat.panel";
+const WHY_KEY = "visiomat.why";
+
+/** Números de um tema do modo Por quê?: `[numerador, denominador]` (ESPEC-v4 §4). */
+export type LessonParams = { a: [number, number]; b: [number, number] };
 
 /** Módulo da última sessão (ESPEC-v2 §2); Inteiros na primeira vez. */
 export function savedModule(): Module {
@@ -108,6 +112,19 @@ class AppState {
   animating = $state(false);
   /** Trilha do modo isolamento (`cena › 16 › 8`); null fora dele. */
   isolation = $state.raw<IsolationLevel[] | null>(null);
+  #why = $state(localStorage.getItem(WHY_KEY) === "1");
+  topic = $state<Topic>("fractionOfFraction");
+  /** Exemplos iniciais de cada tema. */
+  params = $state<Record<Topic, LessonParams>>({
+    fractionOfFraction: { a: [3, 4], b: [5, 3] },
+    divideByWhole: { a: [3, 4], b: [2, 1] },
+    divideByFraction: { a: [3, 4], b: [1, 2] },
+  });
+  lesson = $state.raw<Lesson | null>(null);
+  /** Etapa à vista da aula. */
+  lessonStep = $state(0);
+  /** Muda a cada Começar e Recomeçar: a primeira etapa anima desde o vazio. */
+  lessonRun = $state(0);
   /** Montar, criar e apagar ficam bloqueados durante a reação e no isolamento. */
   locked = $derived(this.animating || this.isolation !== null);
   topLevel = $derived(this.scene.cells.filter((c) => c.topLevel));
@@ -140,6 +157,12 @@ class AppState {
   });
   status = $derived.by((): UiStatus => {
     if (this.error) return this.error;
+    if (this.why) {
+      if (!this.lesson) return { level: "info", message: "Escolha um tema e os números, depois clique em Começar" };
+      const last = this.lessonStep === this.lesson.steps.length - 1;
+      const hint = last ? "fim — Recomeçar ou outro exemplo" : "clique, Espaço ou → avança; ← volta";
+      return { level: "info", message: `${this.lesson.title} — ${hint}` };
+    }
     const iso = this.isolation?.at(-1);
     if (iso) {
       const hint = this.step
@@ -236,6 +259,16 @@ class AppState {
   set stepping(on: boolean) {
     this.#stepping = on;
     localStorage.setItem(STEPPING_KEY, on ? "1" : "0");
+  }
+
+  /** Modo Por quê? (ESPEC-v4 §2); vale também para as próximas sessões. */
+  get why() {
+    return this.#why;
+  }
+
+  set why(on: boolean) {
+    this.#why = on;
+    localStorage.setItem(WHY_KEY, on ? "1" : "0");
   }
 
   get panelOpen() {

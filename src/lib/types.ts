@@ -137,3 +137,48 @@ export interface OpenDto {
   status: StatusDto;
   opened: OpenedDto | null;
 }
+
+/** Modo Por quê? (ESPEC-v4 §3). */
+export type Topic = "fractionOfFraction" | "divideByWhole" | "divideByFraction";
+export type Tone = "empty" | "a" | "b" | "b2" | "both" | "part";
+
+export interface UnitDto {
+  x: number;
+  y: number;
+  strip: boolean;
+  cols: number;
+  rows: number;
+  /** Linha a linha. */
+  cells: Tone[];
+  /** 0: sem número. */
+  numbers: number[];
+}
+
+export interface BraceDto {
+  axis: "x" | "y";
+  line: number;
+  from: number;
+  to: number;
+  after: boolean;
+  text: string;
+}
+
+export interface PictureDto {
+  units: UnitDto[];
+  braces: BraceDto[];
+}
+
+export interface LessonStepDto {
+  caption: string;
+  picture: PictureDto;
+}
+
+export interface Lesson {
+  title: string;
+  steps: LessonStepDto[];
+}
+
+export interface LessonDto {
+  lesson: Lesson | null;
+  error: string | null;
+}

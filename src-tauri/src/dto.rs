@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
+use crate::engine::lesson::{Frac, Lesson, Topic};
 use crate::engine::ops::Module;
 use crate::engine::scene::{Equation, Game, Known, Level, Opened, Scene, Status, Verdict};
 use crate::engine::script::Script;
@@ -392,4 +393,38 @@ impl From<&Opened> for OpenedDto {
 pub struct OpenDto {
     pub status: StatusDto,
     pub opened: Option<OpenedDto>,
+}
+
+/// Tema do modo Por quê? (ESPEC-v4 §5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TopicDto {
+    FractionOfFraction,
+    DivideByWhole,
+    DivideByFraction,
+}
+
+impl From<TopicDto> for Topic {
+    fn from(t: TopicDto) -> Topic {
+        match t {
+            TopicDto::FractionOfFraction => Topic::FractionOfFraction,
+            TopicDto::DivideByWhole => Topic::DivideByWhole,
+            TopicDto::DivideByFraction => Topic::DivideByFraction,
+        }
+    }
+}
+
+/// `[numerador, denominador]`; denominador grande demais vira um que a regra recusa.
+pub fn frac([n, d]: [u32; 2]) -> Frac {
+    Frac {
+        n,
+        d: u8::try_from(d).unwrap_or(u8::MAX),
+    }
+}
+
+/// A aula, ou o erro de regra para a barra de status.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LessonDto {
+    pub lesson: Option<Lesson>,
+    pub error: Option<String>,
 }

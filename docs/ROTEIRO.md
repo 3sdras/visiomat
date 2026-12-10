@@ -60,3 +60,17 @@
    pares se anulam um a um; `5/6` numa pizza.
 2. `1/8 + 1/6 = 7/24`, com as fatias de 1/24 visíveis; `1/5 + 1/7` dá "o denominador comum passa de 24".
 3. Durante a reação as fatias formam pizzas (não se empilham), e a conta ocupa a maior parte da vista.
+
+# Modo Por quê? (`ESPEC-v4.md`)
+
+- [x] **M18 — Por quê? com três temas de frações:** quinto módulo com aulas por tema, uma etapa por clique;
+  fração de fração e dividir por um inteiro no retângulo, dividir por uma fração em faixas (ESPEC-v4).
+
+## Critérios de aceite (M18)
+1. `3/4 × 5/3`: 3 colunas de 4; 1 linha de 3 (3 quadradinhos); `4 × 3 = 12` numerado; 5 linhas com o quadrado de
+   baixo; `15/12` com 15 quadradinhos numerados.
+2. `3/4 ÷ 2 = 3/8`, com "dividir por 2 é o mesmo que pegar 1/2".
+3. `3/4 ÷ 1/2`: quartos nas duas faixas, 1/2 cabe 1 vez e meia, `3/2` e "o mesmo que 3/4 × 2/1"; `3 ÷ 1/2 = 6`;
+   `1/4 ÷ 3/4 = 1/3` ("não cabe nem uma vez").
+4. ◀ Voltar mostra a etapa anterior; Recomeçar volta à primeira; Espaço e clique avançam.
+5. `1/7 ÷ 1/9` dá "o denominador comum passa de 24"; a cena dos outros módulos fica como estava.

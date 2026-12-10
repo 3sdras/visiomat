@@ -35,6 +35,7 @@ pub fn run() {
             commands::coarsen,
             commands::simplify,
             commands::open_cell,
+            commands::lesson,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
