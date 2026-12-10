@@ -5,8 +5,15 @@ export const setModule = (module: Module) => invoke<SceneDto>("set_module", { mo
 
 export const createVar = (x: number, y: number) => invoke<SceneDto>("create_var", { x, y });
 
-export const createCell = (value: number, x: number, y: number) =>
-  invoke<SceneDto>("create_cell", { value, x, y });
+/** `parts`: tamanho da peça no módulo Frações (1 = inteiro). */
+export const createCell = (value: number, x: number, y: number, parts = 1) =>
+  invoke<SceneDto>("create_cell", { value, x, y, parts });
+
+/** Lupa (ESPEC-v2 §10.1): reparte a célula em peças de 1/`parts`; uma reação da própria célula. */
+export const refine = (cell: number, parts: number) => invoke<EvalDto>("refine", { cell, parts });
+
+/** Juntar: grupos completos de peças viram pontos inteiros. */
+export const coarsen = (cell: number) => invoke<EvalDto>("coarsen", { cell });
 
 export const moveCell = (id: number, x: number, y: number) =>
   invoke<SceneDto>("move_cell", { id, x, y });

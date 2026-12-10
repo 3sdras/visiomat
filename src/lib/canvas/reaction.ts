@@ -7,7 +7,7 @@ import type { CellDto, Known, Script, Sign, Step } from "../types";
 import type { Detail, GlobArt } from "./art";
 import type { MotherSnapshot } from "./cellView";
 import { dashedRoundRect } from "./dash";
-import { BOX, cellLayout, dots, type Slot } from "./layout";
+import { BOX, PIE_R, cellLayout, dots, kindOf, type Slot } from "./layout";
 import { theme } from "./theme";
 
 const GAP = 16;
@@ -127,6 +127,8 @@ export class Reaction {
   private sprites = new Map<number, Sprite>();
   private sign = new Map<number, Sign>();
   private degree = new Map<number, number>();
+  /** Tamanho da peça de cada glóbulo (ESPEC-v2 §10.1); ausente = inteiro. */
+  private parts = new Map<number, number>();
   private pos = new Map<number, Slot>();
   private bins: Bin[] = [];
   private tl = gsap.timeline({ paused: true });
@@ -167,6 +169,9 @@ export class Reaction {
     this.d = this.phases.length > 12 ? 0.35 : 0.5;
     this.box.w = snap.width;
     this.box.h = snap.height;
+    // Lupa e Juntar: a própria célula, de borda cheia e sem filho emoldurado.
+    const solo = snap.solo === true;
+    if (solo) this.box.dashed = false;
     this.label = pill(snap.label, resolution);
     // Lado de balança: a pílula é a da balança.
     this.label.c.visible = snap.label !== "";
@@ -177,18 +182,21 @@ export class Reaction {
     for (const child of snap.children) {
       const dto = children.find((c) => c.id === child.id);
       if (!dto) continue;
-      const rect = { x: child.x, y: child.y, w: child.width, h: child.height };
-      const frame = new Frame("cell", rect, 1);
-      this.frames.set(`c${child.id}`, frame);
-      this.frameLayer.addChild(frame.g);
-      const p = pill(child.label, resolution);
-      p.c.position.set(child.x, child.y + child.height / 2 + 8 + p.h / 2);
-      this.container.addChild(p.c);
-      this.fading.push(p.c);
-      this.bins.push({ key: `c${child.id}`, frame: "cell", globs: dto.globs.map((g) => g.id) });
+      if (!solo) {
+        const rect = { x: child.x, y: child.y, w: child.width, h: child.height };
+        const frame = new Frame("cell", rect, 1);
+        this.frames.set(`c${child.id}`, frame);
+        this.frameLayer.addChild(frame.g);
+        const p = pill(child.label, resolution);
+        p.c.position.set(child.x, child.y + child.height / 2 + 8 + p.h / 2);
+        this.container.addChild(p.c);
+        this.fading.push(p.c);
+      }
+      this.bins.push({ key: `c${child.id}`, frame: solo ? "none" : "cell", globs: dto.globs.map((g) => g.id) });
       dto.globs.forEach((g, i) => {
         this.sign.set(g.id, g.sign);
         this.degree.set(g.id, g.degree);
+        this.parts.set(g.id, g.parts);
         // Acima de 100 só os primeiros estão desenhados; os demais saem de baixo deles.
         const shown = snap.globs.get(dto.globs[i % MANY].id);
         this.addSprite(g.id, snap.globs.get(g.id) ?? shown ?? { x: child.x, y: child.y }, 1);
@@ -333,6 +341,16 @@ export class Reaction {
           case "setAside":
             this.move(step.globs, "aside", "none");
             break;
+          case "refine":
+            step.globs.forEach((g, k) => this.refine(g, step.created[k], step.parts, t));
+            effectEnd = Math.max(effectEnd, d * 0.6);
+            layoutAt = Math.max(layoutAt, d * 0.6);
+            break;
+          case "coarsen":
+            for (const [pieces, whole] of step.groups) this.coarsen(pieces, whole, t);
+            effectEnd = Math.max(effectEnd, d * 0.8);
+            layoutAt = Math.max(layoutAt, d * 0.8);
+            break;
           case "collapse": {
             const result = new Set(step.result);
             const aside = this.bins.find((b) => b.key === "aside");
@@ -363,6 +381,7 @@ export class Reaction {
     const s = new Sprite(this.texture(id));
     s.anchor.set(0.5);
     s.position.set(at.x, at.y);
+    s.rotation = at.r ?? 0;
     s.alpha = alpha;
     this.sprites.set(id, s);
     this.globLayer.addChild(s);
@@ -446,6 +465,7 @@ export class Reaction {
       const from = this.pos.get(source[i]) ?? { x: 0, y: 0 };
       this.sign.set(id, this.sign.get(source[i]) ?? "pos");
       this.degree.set(id, this.degree.get(source[i]) ?? 0);
+      this.parts.set(id, this.parts.get(source[i]) ?? 1);
       const s = this.addSprite(id, from, 0);
       this.tl.set(s, { x: from.x, y: from.y }, t);
       this.tl.to(s, { alpha: 1, duration: this.d * 0.3 }, t);
@@ -471,11 +491,73 @@ export class Reaction {
   }
 
   private texture(id: number) {
-    return this.art.get(this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0, this.detail, this.known);
+    const [sign, degree] = [this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0];
+    return this.art.get(sign, degree, this.detail, this.known, "whole", this.parts.get(id) ?? 1);
   }
 
+  /** Tipo de cada item para o layout (`kindOf`): grau, ou −d para a peça de 1/d. */
   private degrees(ids: number[]) {
-    return ids.map((id) => this.degree.get(id) ?? 0);
+    return ids.map((id) => kindOf({ degree: this.degree.get(id) ?? 0, parts: this.parts.get(id) ?? 1 }));
+  }
+
+  /** Troca `old` por `created` no agrupamento dele. */
+  private replace(old: number[], created: number[]) {
+    const gone = new Set(old);
+    for (const bin of this.bins) {
+      const i = bin.globs.findIndex((g) => gone.has(g));
+      if (i < 0) continue;
+      bin.globs = [...bin.globs.slice(0, i), ...created, ...bin.globs.slice(i).filter((g) => !gone.has(g))];
+      break;
+    }
+    for (const id of old) this.pos.delete(id);
+  }
+
+  /**
+   * Lupa: o item se corta em fatias de 1/parts no mesmo lugar (a peça de 1/p vira as fatias que a
+   * cobrem); elas se afastam um pouco, mostrando os cortes, e depois se encaixam nas pizzas.
+   */
+  private refine(id: number, created: number[], parts: number, t: number) {
+    const d = this.d;
+    const from = this.pos.get(id) ?? { x: 0, y: 0 };
+    const base = from.r ?? 0;
+    const s = this.sprites.get(id);
+    if (s) this.tl.to(s, { alpha: 0, duration: d * 0.15 }, t + d * 0.1);
+    created.forEach((c, k) => {
+      this.sign.set(c, this.sign.get(id) ?? "pos");
+      this.degree.set(c, this.degree.get(id) ?? 0);
+      this.parts.set(c, parts);
+      const r = base + (k * 2 * Math.PI) / parts;
+      const piece = this.addSprite(c, { x: from.x, y: from.y, r }, 0);
+      this.tl.to(piece, { alpha: 1, duration: d * 0.15 }, t + d * 0.1);
+      // Para fora, pelo meio da fatia.
+      const mid = r - Math.PI / 2 + Math.PI / parts;
+      const out = PIE_R * 0.25;
+      const at = { x: from.x + Math.cos(mid) * out, y: from.y + Math.sin(mid) * out, r };
+      this.tl.to(piece, { x: at.x, y: at.y, duration: d * 0.3, ease: "power2.out" }, t + d * 0.25);
+      this.pos.set(c, at);
+    });
+    this.replace([id], created);
+  }
+
+  /** Juntar: as fatias se encaixam numa pizza cheia, que vira o ponto inteiro. */
+  private coarsen(pieces: number[], whole: number, t: number) {
+    const d = this.d;
+    const center = this.pos.get(pieces[0]) ?? { x: 0, y: 0 };
+    const n = pieces.length;
+    const sprites = this.spritesOf(pieces);
+    sprites.forEach((s, k) => {
+      const r = (k * 2 * Math.PI) / n;
+      this.tl.to(s, { x: center.x, y: center.y, rotation: r, duration: d * 0.4, ease: "power2.inOut" }, t);
+    });
+    this.tl.to(sprites, { alpha: 0, duration: d * 0.2 }, t + d * 0.5);
+    this.sign.set(whole, this.sign.get(pieces[0]) ?? "pos");
+    this.degree.set(whole, this.degree.get(pieces[0]) ?? 0);
+    this.parts.set(whole, 1);
+    const w = this.addSprite(whole, { x: center.x, y: center.y }, 0);
+    this.tl.to(w, { alpha: 1, duration: d * 0.2 }, t + d * 0.45);
+    this.tl.fromTo(w.scale, { x: 1.25, y: 1.25 }, { x: 1, y: 1, duration: d * 0.3, ease: "back.out(2)" }, t + d * 0.45);
+    this.replace(pieces, [whole]);
+    this.pos.set(whole, { x: center.x, y: center.y });
   }
 
   /** Uma segunda embalagem envolve cada item: ele cresce, ganha faixa e expoente e assenta. */
@@ -654,7 +736,7 @@ export class Reaction {
       }, [], at + dur);
       const result = this.bins.find((b) => b.key === "result")?.globs ?? [];
       if (cellLayout(this.degrees(result)).faded) {
-        const resultDots = result.filter((g) => (this.degree.get(g) ?? 0) === 0);
+        const resultDots = result.filter((g) => this.degrees([g])[0] === 0);
         this.tl.to(this.spritesOf(resultDots), { alpha: 0.3, duration: dur }, at);
       }
     }
@@ -683,10 +765,12 @@ export class Reaction {
     for (const [g, slot] of lay.slots) {
       const s = this.sprites.get(g);
       const old = this.pos.get(g);
-      if (!s || (old && old.x === slot.x && old.y === slot.y)) continue;
-      const target = collapse || many ? slot : { x: slot.x + jitter(), y: slot.y + jitter() };
+      if (!s || (old && old.x === slot.x && old.y === slot.y && old.r === slot.r)) continue;
+      // Fatias não tremem: a pizza precisa fechar.
+      const still = collapse || many || slot.r !== undefined;
+      const target = still ? slot : { x: slot.x + jitter(), y: slot.y + jitter() };
       const delay = this.delay.get(g) ?? (many ? 0 : Math.random() * this.d * 0.12);
-      this.tl.to(s, { x: target.x, y: target.y, duration: dur, ease }, at + delay);
+      this.tl.to(s, { x: target.x, y: target.y, rotation: target.r ?? 0, duration: dur, ease }, at + delay);
       this.pos.set(g, target);
     }
   }

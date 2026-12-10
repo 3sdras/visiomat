@@ -403,6 +403,7 @@ fn g(id: u64, sign: Sign, degree: u8) -> Glob {
         id: GlobId(id),
         sign,
         degree,
+        parts: 1,
     }
 }
 

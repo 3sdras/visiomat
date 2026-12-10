@@ -67,4 +67,14 @@ pub enum Step {
         boxes: Vec<(GlobId, Vec<GlobId>)>,
         flip: bool,
     },
+    /// Lupa (ESPEC-v2 §10): `globs[i]` some e nascem `created[i]`, peças de 1/`parts` com o sinal dele.
+    Refine {
+        globs: Vec<GlobId>,
+        created: Vec<Vec<GlobId>>,
+        parts: u8,
+    },
+    /// Juntar: cada grupo de peças iguais (tantas quanto o tamanho) vira o ponto inteiro.
+    Coarsen {
+        groups: Vec<(Vec<GlobId>, GlobId)>,
+    },
 }

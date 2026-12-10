@@ -11,6 +11,7 @@ use crate::dto::{
 use crate::engine::cell::CellId;
 use crate::engine::ops::Module;
 use crate::engine::scene::{Guess, Scene};
+use crate::engine::script::Script;
 
 /// Uma cena por módulo; trocar de módulo guarda a cena do anterior (ESPEC-v2 §11).
 #[derive(Debug, Default)]
@@ -78,8 +79,45 @@ pub fn get_scene(state: State<'_, SceneState>) -> SceneDto {
 }
 
 #[tauri::command]
-pub fn create_cell(state: State<'_, SceneState>, value: i64, x: f64, y: f64) -> SceneDto {
-    with_scene(state, |s| s.create_cell(value, x, y))
+pub fn create_cell(
+    state: State<'_, SceneState>,
+    value: i64,
+    x: f64,
+    y: f64,
+    parts: Option<u8>,
+) -> SceneDto {
+    with_scene(state, |s| s.create_pieces(value, parts.unwrap_or(1), x, y))
+}
+
+/// Lupa (ESPEC-v2 §10.1): uma reação da própria célula.
+#[tauri::command]
+pub fn refine(state: State<'_, SceneState>, cell: u64, parts: u8) -> EvalDto {
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    transform_dto(ws.scene(), CellId(cell), |s, id| s.refine(id, parts))
+}
+
+/// Juntar: uma reação da própria célula.
+#[tauri::command]
+pub fn coarsen(state: State<'_, SceneState>, cell: u64) -> EvalDto {
+    let mut ws = state.lock().unwrap_or_else(|e| e.into_inner());
+    transform_dto(ws.scene(), CellId(cell), Scene::coarsen)
+}
+
+pub fn transform_dto(
+    scene: &mut Scene,
+    id: CellId,
+    f: impl FnOnce(&mut Scene, CellId) -> Result<Script, String>,
+) -> EvalDto {
+    match f(scene, id) {
+        Ok(script) => EvalDto {
+            scene: respond(scene, Ok::<(), String>(())),
+            reactions: vec![ReactionDto { mother: id.0, script }],
+        },
+        Err(e) => EvalDto {
+            scene: respond(scene, Err::<(), String>(e)),
+            reactions: vec![],
+        },
+    }
 }
 
 #[tauri::command]
@@ -550,6 +588,26 @@ mod tests {
 
     fn right_value(scene: &SceneDto, id: u64) -> String {
         scene.cells.iter().find(|c| c.id == id).unwrap().value.clone()
+    }
+
+    #[test]
+    fn fractions_reach_the_front_with_piece_sizes() {
+        let mut ws = Workspace::default();
+        let s = ws.set_module(ModuleDto::Fractions.into());
+        let half = s.create_pieces(1, 2, 0.0, 0.0).unwrap();
+        let dto = respond(s, Ok::<(), String>(()));
+        assert_eq!(dto.module, ModuleDto::Fractions);
+        assert_eq!((dto.cells[0].label.as_str(), dto.cells[0].globs[0].parts), ("1/2", 2));
+
+        let r = transform_dto(ws.scene(), half, |s, id| s.refine(id, 6));
+        assert_eq!(r.reactions.len(), 1);
+        assert_eq!(r.reactions[0].mother, half.0);
+        assert!(r.scene.cells[0].globs.iter().all(|g| g.parts == 6));
+        assert_eq!(r.scene.status.level, LevelDto::Ok);
+
+        let r = transform_dto(ws.scene(), half, Scene::coarsen);
+        assert!(r.reactions.is_empty());
+        assert_eq!(r.scene.status.message, "não há peças para formar um inteiro");
     }
 
     /// (1 + 7) × 2 avaliado em dois passos; devolve (cena, 16, 8, roteiro do ×).

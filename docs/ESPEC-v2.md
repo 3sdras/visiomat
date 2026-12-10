@@ -1,8 +1,8 @@
 # Especificação — Visiomat v2
 
 Complementa `ESPEC.md` (v1). O que não aparece aqui continua como na v1. Marcos: `ROTEIRO.md`, M7 em diante.
-As seções 1–9 valem para os marcos M7–M13 e já estão no nível de detalhe da v1. A seção 10 (frações) é o desenho
-geral: é detalhada no início do seu marco, antes do código.
+As seções 1–9 e 10.1 valem para os marcos M7–M14 e já estão no nível de detalhe da v1. A seção 10.2 (M15) é o
+desenho geral: é detalhada no início do marco, antes do código.
 
 ## 1. Conceito
 - Além dos pontos (glóbulos, ±1), uma célula pode conter **caixas**. Uma caixa é uma variável: guarda uma quantidade
@@ -16,7 +16,7 @@ geral: é detalhada no início do seu marco, antes do código.
 - Uma variável só: **x**. Mais variáveis (x, y, caixas mistas `xy`) ficam para depois da v2.
 
 ## 2. Módulos
-Seletor no topo da barra lateral: um botão por módulo disponível (Frações entra no seu marco).
+Seletor no topo da barra lateral: um botão por módulo (Inteiros, Álgebra, Mistério, Frações).
 No Álgebra, os botões de operação ficam mais baixos e três por linha, para `xⁿ`, `x =` e `⚖ =` caberem sem rolar. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
 (tudo em memória, sem salvar em disco). O último módulo usado fica guardado entre sessões.
 
@@ -239,18 +239,41 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
 - **Depois do M13**: segredo definido pelo professor (falta decidir o que é "campo protegido"); contas livres com
   caixas `?` fora do desafio (precisam de uma animação que não revele o conteúdo).
 
-## 10. Frações (M14–M15; detalhar no início do marco)
-- **Unidade e lupa**: o ponto continua valendo 1. A **lupa** (`Refine(d)`, d em 2..=12) divide cada ponto de uma célula
-  em d partes iguais, desenhadas como fatias de um círculo; a célula passa a ter denominador d.
-  `Coarsen` junta d partes de volta num ponto inteiro. "Simplificar" usa o MDC.
-- **Passos novos**:
-  - `Refine { globs, created: Vec<Vec<GlobId>> }`
-  - `Coarsen { groups: Vec<(Vec<GlobId>, GlobId)> }`
-- **Soma e subtração**: Rust refina as duas células até o MMC dos denominadores (uma fase `Refine` por célula), depois
-  segue a v1.
-- **Divisão sem resto**: o que sobra é refinado em b partes e repartido: `7 ÷ 2 = 3½`. Multiplicação por fração e
-  frações com caixas (`½x`) ficam no M15 ou depois.
-- **Limites**: denominador ≤ 12; no máximo 999 partes por célula.
+## 10. Frações (M14–M15)
+### 10.1 M14 — peças, lupa, Juntar, soma e subtração
+- **Peças**: o ponto continua valendo 1. Cada glóbulo guarda o próprio tamanho, `parts` (1 = ponto inteiro; d = peça
+  de 1/d, d ≤ 12), então uma célula pode misturar tamanhos (`3½` no M15). O valor da célula é a soma, em `Q`; o texto
+  vem do Rust (`5/6`). Nos outros módulos `parts` é sempre 1.
+- **Criar**: no módulo, o seletor "Peça" (inteiro, ½, ⅓ … 1/12) define o tamanho: com ⅓ escolhido, a tecla 2 cria
+  ⅔ (duas peças de um terço). O rótulo mostra o que foi criado: `2/4` não vira `1/2`.
+- **Lupa** (`refine(cell, parts)`): cada item da célula escolhida é repartido em peças do tamanho do seletor
+  (½ em sextos → 3/6). Só quando o tamanho atual divide o novo; senão "meios não se repartem em terços". Itens já do
+  tamanho ficam; nada a repartir → "a célula já está em sextos".
+- **Juntar** (`coarsen(cell)`): cada grupo completo de peças iguais (mesmo tamanho e sinal) vira um ponto inteiro; o
+  que não completa fica (7/6 → 1 ponto + 1 sexto). Sem grupo completo → "não há peças para formar um inteiro".
+  Simplificar pelo MDC fica no M15.
+- Lupa e Juntar valem para células soltas ou compactas de nível superior (não montadas). O valor e a história não
+  mudam; o roteiro é da própria célula: `[[Refine]] [[Collapse]]` ou `[[Coarsen]] [[Collapse]]`.
+- **Passos novos** (simulados como os da v1):
+  - `Refine { globs, created: Vec<Vec<GlobId>>, parts }`: `globs[i]` some e nascem `created[i]`, peças de 1/parts com
+    o sinal dele; `parts` é múltiplo do tamanho dele;
+  - `Coarsen { groups: Vec<(Vec<GlobId>, GlobId)> }`: cada grupo (peças iguais, tantas quanto o tamanho) vira o ponto.
+- **Soma e subtração**: o Rust calcula o MMC dos tamanhos dos dois lados; uma fase `Refine` por célula que precisar
+  (antes da troca de sinal e da junção), depois a v1. Só peças do mesmo tamanho se aniquilam. MMC > 12 → "o
+  denominador comum passa de 12". O resultado fica em peças do MMC (½ + ⅓ = 5/6 em sextos).
+- **Multiplicação**: o segundo fator só com inteiros (as peças do primeiro são copiadas, como na v1) → senão "por
+  enquanto, multiplique por um número inteiro". **Divisão**: só inteiros, como na v1 → senão "por enquanto, divida
+  só inteiros". **Oposto**: como na v1. Sem caixas, balança nem potência.
+- **Limites** (erro com a cena inalterada): peça até 1/12 → "pedaço pequeno demais (máximo 1/12)"; no máximo 999
+  itens por célula, contando os que a lupa e o MMC criam → "valor grande demais para visualizar".
+- **Desenho**: a peça de 1/d é uma fatia de 360°/d; as peças do mesmo tamanho se arrumam em pizzas de d fatias (7/6 =
+  uma pizza cheia e uma fatia), os pontos inteiros ao lado. No módulo, ponto e pizza têm o mesmo tamanho, maior que o
+  ponto dos outros módulos. A lupa corta o item em fatias que se encaixam nas pizzas; o Juntar funde uma pizza cheia
+  num ponto.
+
+### 10.2 M15 (detalhar no início do marco)
+- **Divisão sem resto**: o que sobra é refinado em b partes e repartido: `7 ÷ 2 = 3½`.
+- Simplificar pelo MDC; multiplicação por fração. Frações com caixas (`½x`) ficam para depois.
 
 ## 11. Comandos Tauri (novos)
 - `set_module(module) -> SceneDto` (a cena do módulo);
@@ -258,7 +281,8 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
 - `assemble(a, op, b)` aceita `Pow` e `Subst`;
 - M12: `make_equation(a, b)`, `apply_both(eq, op, c)`;
 - M13: `new_challenge(level)`, `guess(n)`;
-- M14: `refine(cell, d)`, `coarsen(cell)`.
+- M14: `create_cell(value, x, y, parts?)`, `refine(cell, parts)` e `coarsen(cell)` (→ `{ scene, reactions }`, uma
+  reação da própria célula); `GlobDto` ganha `parts`.
 
 DTO: `GlobDto` ganha `degree`; `CellDto.value` vira texto formatado pelo Rust (o front nunca calcula).
 Violação de regra continua sendo status de erro com a cena inalterada.

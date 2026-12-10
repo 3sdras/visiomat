@@ -40,6 +40,8 @@ impl Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Expr {
     Lit(Q),
+    /// Peças criadas no módulo Frações: `2/4` (n peças de 1/d), sem simplificar.
+    Pieces(i64, u8),
     /// A caixa: x.
     Var,
     Neg(Box<Expr>),
@@ -51,6 +53,7 @@ impl Expr {
     fn operand(&self, parent: Op, right: bool) -> String {
         let wrap = match self {
             Expr::Lit(q) => q.is_negative(),
+            Expr::Pieces(n, _) => *n < 0,
             Expr::Var => false,
             Expr::Neg(_) => true,
             Expr::Bin(op, ..) if right => op.precedence() <= parent.precedence(),
@@ -68,6 +71,7 @@ impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Expr::Lit(q) => write!(f, "{q}"),
+            Expr::Pieces(n, d) => write!(f, "{}/{d}", Q::int(*n)),
             Expr::Var => write!(f, "x"),
             Expr::Neg(e) => write!(f, "−({e})"),
             // Expoente e valor de x entram pelo valor (ESPEC-v2 §4.1).

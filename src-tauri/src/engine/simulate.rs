@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cell::{Glob, GlobId, Sign};
-use super::ops::MAX_DEGREE;
+use super::ops::{MAX_DEGREE, MAX_PARTS};
 use super::poly::Degree;
 use super::script::{Script, Step};
 
@@ -17,7 +17,7 @@ pub struct SimOutcome {
 pub fn simulate(initial: &[Glob], script: &Script) -> Result<SimOutcome, String> {
     let mut sim = Sim::default();
     for g in initial {
-        if sim.alive.insert(g.id, (g.sign, g.degree)).is_some() {
+        if sim.alive.insert(g.id, (g.sign, g.degree, g.parts)).is_some() {
             return Err(format!("glóbulo {:?} repetido no estado inicial", g.id));
         }
     }
@@ -59,12 +59,22 @@ fn referenced(step: &Step) -> Vec<GlobId> {
             .iter()
             .flat_map(|(b, created)| std::iter::once(*b).chain(created.iter().copied()))
             .collect(),
+        Step::Refine { globs, created, .. } => globs
+            .iter()
+            .copied()
+            .chain(created.iter().flatten().copied())
+            .collect(),
+        Step::Coarsen { groups } => groups
+            .iter()
+            .flat_map(|(pieces, whole)| pieces.iter().copied().chain([*whole]))
+            .collect(),
     }
 }
 
 #[derive(Default)]
 struct Sim {
-    alive: BTreeMap<GlobId, (Sign, Degree)>,
+    /// Sinal, grau e tamanho da peça de cada glóbulo vivo.
+    alive: BTreeMap<GlobId, (Sign, Degree, u8)>,
     gone: BTreeSet<GlobId>,
     groups: u32,
     aside: Vec<GlobId>,
@@ -73,7 +83,7 @@ struct Sim {
 }
 
 impl Sim {
-    fn live(&self, id: GlobId) -> Result<(Sign, Degree), String> {
+    fn live(&self, id: GlobId) -> Result<(Sign, Degree, u8), String> {
         if self.gone.contains(&id) {
             return Err(format!("glóbulo {id:?} usado depois de sumir"));
         }
@@ -87,7 +97,7 @@ impl Sim {
         ids.iter().try_for_each(|&id| self.live(id).map(|_| ()))
     }
 
-    fn create(&mut self, id: GlobId, item: (Sign, Degree)) -> Result<(), String> {
+    fn create(&mut self, id: GlobId, item: (Sign, Degree, u8)) -> Result<(), String> {
         if self.alive.contains_key(&id) || self.gone.contains(&id) {
             return Err(format!("glóbulo {id:?} criado sobre um id já usado"));
         }
@@ -106,7 +116,7 @@ impl Sim {
             Step::Flip { globs } => {
                 self.live_all(globs)?;
                 for id in globs {
-                    if let Some((sign, _)) = self.alive.get_mut(id) {
+                    if let Some((sign, ..)) = self.alive.get_mut(id) {
                         *sign = sign.flipped();
                     }
                 }
@@ -114,12 +124,15 @@ impl Sim {
             Step::Merge { globs, .. } => self.live_all(globs)?,
             Step::Annihilate { pairs } => {
                 for &(p, n) in pairs {
-                    let ((sp, dp), (sn, dn)) = (self.live(p)?, self.live(n)?);
+                    let ((sp, dp, pp), (sn, dn, pn)) = (self.live(p)?, self.live(n)?);
                     if sp == sn {
                         return Err(format!("{p:?} e {n:?} têm o mesmo sinal"));
                     }
                     if dp != dn {
                         return Err(format!("{p:?} e {n:?} têm graus diferentes"));
+                    }
+                    if pp != pn {
+                        return Err(format!("{p:?} e {n:?} são peças de tamanhos diferentes"));
                     }
                     self.remove(p);
                     self.remove(n);
@@ -169,7 +182,7 @@ impl Sim {
             Step::Pack { globs, by } => {
                 self.live_all(globs)?;
                 for id in globs {
-                    if let Some((_, degree)) = self.alive.get_mut(id) {
+                    if let Some((_, degree, _)) = self.alive.get_mut(id) {
                         *degree += by;
                         if *degree > MAX_DEGREE {
                             return Err(format!("glóbulo {id:?} passou do grau {MAX_DEGREE}"));
@@ -185,15 +198,58 @@ impl Sim {
                     return Err("Unpack com caixas abrindo em quantidades diferentes".into());
                 }
                 for (b, created) in boxes {
-                    let (sign, degree) = self.live(*b)?;
+                    let (sign, degree, _) = self.live(*b)?;
                     if degree == 0 {
                         return Err(format!("{b:?} é um ponto, não uma caixa"));
                     }
                     self.remove(*b);
                     let sign = if *flip { sign.flipped() } else { sign };
                     for &c in created {
-                        self.create(c, (sign, degree - 1))?;
+                        self.create(c, (sign, degree - 1, 1))?;
                     }
+                }
+            }
+            Step::Refine {
+                globs,
+                created,
+                parts,
+            } => {
+                if globs.len() != created.len() {
+                    return Err("Refine com itens e peças de tamanhos diferentes".into());
+                }
+                if *parts > MAX_PARTS {
+                    return Err(format!("peça de 1/{parts}: menor que 1/{MAX_PARTS}"));
+                }
+                for (&g, pieces) in globs.iter().zip(created) {
+                    let (sign, degree, p) = self.live(g)?;
+                    if *parts <= p || !parts.is_multiple_of(p) || pieces.len() != usize::from(parts / p) {
+                        return Err(format!(
+                            "{g:?} (1/{p}) não se reparte em {} peças de 1/{parts}",
+                            pieces.len()
+                        ));
+                    }
+                    self.remove(g);
+                    for &c in pieces {
+                        self.create(c, (sign, degree, *parts))?;
+                    }
+                }
+            }
+            Step::Coarsen { groups } => {
+                for (pieces, whole) in groups {
+                    let first = self.live(*pieces.first().ok_or("Coarsen com grupo vazio")?)?;
+                    for &id in pieces {
+                        if self.live(id)? != first {
+                            return Err(format!("{id:?} não é igual às outras peças do grupo"));
+                        }
+                    }
+                    let (sign, degree, p) = first;
+                    if p < 2 || pieces.len() != usize::from(p) {
+                        return Err(format!("{} peças de 1/{p} não formam um inteiro", pieces.len()));
+                    }
+                    for &id in pieces {
+                        self.remove(id);
+                    }
+                    self.create(*whole, (sign, degree, 1))?;
                 }
             }
         }
@@ -219,6 +275,7 @@ impl Sim {
             id: *id,
             sign: self.alive[id].0,
             degree: self.alive[id].1,
+            parts: self.alive[id].2,
         };
         Ok(SimOutcome {
             result: result.iter().map(glob).collect(),
@@ -332,6 +389,7 @@ mod tests {
             id: GlobId(id),
             sign,
             degree: 0,
+            parts: 1,
         }
     }
 

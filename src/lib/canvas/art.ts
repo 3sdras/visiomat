@@ -4,7 +4,7 @@
 
 import { Container, Graphics, Rectangle, Sprite, Text, type Renderer, type Texture } from "pixi.js";
 import type { Known, Sign } from "../types";
-import { BOX, GLOB_R } from "./layout";
+import { BOX, PIE_R, dotRadius } from "./layout";
 import { theme } from "./theme";
 
 export type Detail = "block" | "closed" | "open";
@@ -33,16 +33,32 @@ export class GlobArt {
 
   constructor(private renderer: Renderer) {}
 
-  get(sign: Sign, degree: number, detail: Detail = "closed", known: Known | null = null, part: Part = "whole"): Texture {
+  /** `parts`: ponto inteiro (1) ou fatia de 1/parts (ESPEC-v2 §10.1). */
+  get(
+    sign: Sign,
+    degree: number,
+    detail: Detail = "closed",
+    known: Known | null = null,
+    part: Part = "whole",
+    parts = 1,
+  ): Texture {
     if (detail === "block") part = "whole";
     // O conteúdo só aparece no corpo da caixa aberta.
     const inside = detail === "open" && part !== "lid" && known ? `k${known.count}${known.flip}` : "";
-    const key = degree === 0 ? `${sign}0` : `${sign}${degree}${detail}${part}${inside}${this.letter}`;
+    const r = dotRadius();
+    const key = degree === 0 ? `${sign}0p${parts}r${r}` : `${sign}${degree}${detail}${part}${inside}${this.letter}`;
     let t = this.cache.get(key);
     if (t) return t;
     if (degree === 0) {
-      const target = dot(sign);
-      t = this.renderer.generateTexture({ target, resolution: 6, antialias: true });
+      // Fatia e ponto no mesmo quadro: o centro da textura é o centro da pizza.
+      const R = parts > 1 ? PIE_R : r;
+      const target = parts > 1 ? slice(sign, parts) : dot(sign, r);
+      t = this.renderer.generateTexture({
+        target,
+        frame: new Rectangle(-R - 1, -R - 1, 2 * R + 2, 2 * R + 2),
+        resolution: 6,
+        antialias: true,
+      });
       target.destroy();
     } else {
       const target =
@@ -130,6 +146,7 @@ export class GlobArt {
 export class Item extends Container {
   private sign: Sign | null = null;
   private degree = -1;
+  private parts = 1;
   private known: Known | null = null;
   private px = BOX;
   private layers = new Map<Detail, Sprite>();
@@ -138,12 +155,13 @@ export class Item extends Container {
     super();
   }
 
-  /** `known`: x conhecido, para a caixa aberta mostrar o conteúdo. */
-  set(sign: Sign, degree: number, known: Known | null = null) {
-    if (sign === this.sign && degree === this.degree && known === this.known) return;
+  /** `known`: x conhecido, para a caixa aberta mostrar o conteúdo. `parts`: tamanho da peça. */
+  set(sign: Sign, degree: number, known: Known | null = null, parts = 1) {
+    if (sign === this.sign && degree === this.degree && known === this.known && parts === this.parts) return;
     this.sign = sign;
     this.degree = degree;
     this.known = known;
+    this.parts = parts;
     for (const s of this.layers.values()) s.destroy();
     this.layers.clear();
     this.refresh();
@@ -180,7 +198,7 @@ export class Item extends Container {
   private layer(detail: Detail) {
     let s = this.layers.get(detail);
     if (s) return s;
-    s = new Sprite(this.art.get(this.sign!, this.degree, detail, this.known));
+    s = new Sprite(this.art.get(this.sign!, this.degree, detail, this.known, "whole", this.parts));
     s.anchor.set(0.5);
     this.layers.set(detail, s);
     const order: Detail[] = ["open", "closed", "block"];
@@ -204,12 +222,24 @@ function label(text: string, size: number, fill: number, italic = false) {
   return t;
 }
 
-function dot(sign: Sign) {
+function dot(sign: Sign, r: number) {
   return new Graphics()
-    .circle(0, 0, GLOB_R)
+    .circle(0, 0, r)
     .fill(color(sign))
-    .circle(-GLOB_R * 0.3, -GLOB_R * 0.3, GLOB_R * 0.35)
+    .circle(-r * 0.3, -r * 0.3, r * 0.35)
     .fill({ color: 0xffffff, alpha: 0.3 });
+}
+
+/** Fatia de 1/parts da pizza: começa no alto e gira no sentido horário; o giro vem do layout. */
+function slice(sign: Sign, parts: number) {
+  const a0 = -Math.PI / 2;
+  const a1 = a0 + (2 * Math.PI) / parts;
+  return new Graphics()
+    .moveTo(0, 0)
+    .arc(0, 0, PIE_R, a0, a1)
+    .closePath()
+    .fill(color(sign))
+    .stroke({ width: 1.5, color: theme.cellFill, alignment: 1 });
 }
 
 /**

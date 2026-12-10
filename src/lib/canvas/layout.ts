@@ -2,6 +2,25 @@
 // (embaixo); cada faixa em grade de ceil(√n) colunas; pontos > 100 → 10×10 esmaecida + badge.
 
 export const GLOB_R = 9;
+/** Ponto e pizza do módulo Frações: maiores, para a fatia de 1/12 aparecer (ESPEC-v2 §10.1). */
+export const PIE_R = 17;
+const PIE_STEP = 2 * PIE_R + 8;
+let bigDots = false;
+
+/** Módulo Frações: pontos do tamanho da pizza. */
+export function setBigDots(on: boolean) {
+  bigDots = on;
+}
+
+/** Raio do ponto inteiro no módulo atual. */
+export const dotRadius = () => (bigDots ? PIE_R : GLOB_R);
+
+/**
+ * Tipo de um item para o layout: o grau (caixa ≥ 1, ponto 0) ou, para uma peça de 1/d, −d.
+ * Cada tipo ocupa uma faixa: caixas, pontos e, abaixo, as peças em pizzas.
+ */
+export const kindOf = (g: { degree: number; parts: number }) => (g.parts > 1 ? -g.parts : g.degree);
+
 /** Lado da caixa: o espaço de 2×2 pontos. */
 export const BOX = 40;
 const STEP = 24;
@@ -14,6 +33,8 @@ const MAX_SHOWN = 100;
 export interface Slot {
   x: number;
   y: number;
+  /** Giro da fatia (peças), em radianos. */
+  r?: number;
 }
 
 export interface CellLayout {
@@ -31,19 +52,24 @@ export interface CellLayout {
   badge: Slot;
 }
 
-/** `degrees`: o grau de cada item, na ordem dos glóbulos (0 = ponto). */
+/**
+ * `degrees`: o tipo de cada item (`kindOf`), na ordem dos glóbulos: grau, ou −d para a peça de 1/d.
+ * As peças de 1/d se arrumam em pizzas de d fatias, na ordem recebida.
+ */
 export function cellLayout(degrees: number[], capped = true): CellLayout {
   const groups = new Map<number, number[]>();
   degrees.forEach((d, i) => groups.set(d, [...(groups.get(d) ?? []), i]));
   const bands = [...groups.entries()]
     .sort(([a], [b]) => b - a)
     .map(([degree, items]) => {
-      const step = degree === 0 ? STEP : BOX_STEP;
+      const pie = degree < 0 ? -degree : 1;
+      const step = degree < 0 || (degree === 0 && bigDots) ? PIE_STEP : degree === 0 ? STEP : BOX_STEP;
       const faded = capped && degree === 0 && items.length > MAX_SHOWN;
-      const visible = faded ? MAX_SHOWN : items.length;
-      const cols = faded ? 10 : Math.ceil(Math.sqrt(items.length));
+      const cells = Math.ceil(items.length / pie);
+      const visible = faded ? MAX_SHOWN : cells;
+      const cols = faded ? 10 : Math.ceil(Math.sqrt(cells));
       const rows = Math.ceil(visible / cols);
-      return { degree, items, step, faded, cols, rows, w: cols * step, h: rows * step };
+      return { degree, items, pie, step, faded, cols, rows, w: cols * step, h: rows * step };
     });
   const inner = bands.reduce((s, b) => s + b.h, 0) + BAND_GAP * Math.max(0, bands.length - 1);
   const slots: Slot[] = new Array(degrees.length);
@@ -54,10 +80,12 @@ export function cellLayout(degrees: number[], capped = true): CellLayout {
     const cy = top + b.h / 2;
     if (b.degree === 0) badge = { x: 0, y: cy };
     b.items.forEach((item, k) => {
-      const i = b.faded ? k % MAX_SHOWN : k;
+      // Peças: `pie` fatias por posição da grade, cada uma girada.
+      const i = b.faded ? k % MAX_SHOWN : Math.floor(k / b.pie);
       const col = i % b.cols;
       const row = Math.floor(i / b.cols);
       slots[item] = { x: (col - (b.cols - 1) / 2) * b.step, y: cy + (row - (b.rows - 1) / 2) * b.step };
+      if (b.pie > 1) slots[item].r = ((k % b.pie) * 2 * Math.PI) / b.pie;
       shown[item] = k < MAX_SHOWN || !b.faded;
     });
     top += b.h + BAND_GAP;

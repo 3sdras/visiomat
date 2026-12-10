@@ -195,6 +195,7 @@ impl Scene {
                     id: ops::new_glob_id(&mut self.next_glob),
                     sign,
                     degree,
+                    parts: 1,
                 });
             }
         }

@@ -12,7 +12,7 @@ const MODULE_KEY = "visiomat.module";
 /** Módulo da última sessão (ESPEC-v2 §2); Inteiros na primeira vez. */
 export function savedModule(): Module {
   const m = localStorage.getItem(MODULE_KEY);
-  return m === "algebra" || m === "mystery" ? m : "integers";
+  return m === "algebra" || m === "mystery" || m === "fractions" ? m : "integers";
 }
 
 export function saveModule(m: Module) {
@@ -71,6 +71,8 @@ class AppState {
   /** Último erro de regra; vale até a próxima ação do usuário. */
   error = $state.raw<StatusDto | null>(null);
   tool = $state<Tool>("select");
+  /** Módulo Frações: tamanho da peça das células novas e da lupa (1 = inteiro). */
+  piece = $state(1);
   #speed = $state<Speed>(savedSpeed());
   #stepping = $state(localStorage.getItem(STEPPING_KEY) === "1");
   /** Passo a passo: reação parada depois da fase `n` de `total`. */

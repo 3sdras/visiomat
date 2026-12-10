@@ -13,6 +13,8 @@ pub const MAX_ABS_VALUE: u64 = 999;
 pub const MAX_ITEMS: u64 = 999;
 pub const MAX_DEGREE: Degree = 9;
 pub const MAX_BOXES: u64 = 99;
+/// Menor peça: 1/12 (ESPEC-v2 §10).
+pub const MAX_PARTS: u8 = 12;
 
 pub const ERR_TOO_BIG: &str = "valor grande demais para visualizar";
 pub const ERR_DIV_ZERO: &str = "não existe divisão por zero";
@@ -204,11 +206,11 @@ fn flip_all(globs: &mut [Glob]) {
     }
 }
 
-/// Pares azul/vermelho do mesmo grau e os itens que sobram, na ordem de chegada.
+/// Pares azul/vermelho do mesmo grau e tamanho e os itens que sobram, na ordem de chegada.
 fn annihilation(items: &[Glob]) -> (Vec<(GlobId, GlobId)>, Vec<Glob>) {
-    let mut by_degree: BTreeMap<Degree, (Vec<Glob>, Vec<Glob>)> = BTreeMap::new();
+    let mut by_degree: BTreeMap<(Degree, u8), (Vec<Glob>, Vec<Glob>)> = BTreeMap::new();
     for g in items {
-        let (pos, neg) = by_degree.entry(g.degree).or_default();
+        let (pos, neg) = by_degree.entry((g.degree, g.parts)).or_default();
         (if g.sign == Sign::Pos { pos } else { neg }).push(*g);
     }
     let mut pairs = Vec::new();
@@ -230,13 +232,58 @@ fn annihilate(script: &mut Script, items: &[Glob]) -> Vec<Glob> {
     rest
 }
 
-/// `+` e `−` (soma com o oposto).
-pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool) -> Built {
+/// MMC dos tamanhos das peças (1 se só há itens inteiros).
+pub fn common_parts<'a>(globs: impl IntoIterator<Item = &'a Glob>) -> u64 {
+    globs.into_iter().fold(1, |l, g| {
+        let p = u64::from(g.parts);
+        let (mut a, mut b) = (l, p);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        l / a * p
+    })
+}
+
+/// Lupa: uma fase `Refine` que reparte em peças de 1/`parts` os itens de outro tamanho
+/// (`parts` é múltiplo de todos). Devolve os itens na ordem, com as peças no lugar de cada um.
+pub fn refine(script: &mut Script, globs: &[Glob], parts: u8, next_glob: &mut u64) -> Vec<Glob> {
+    let (mut refined, mut created, mut out) = (Vec::new(), Vec::new(), Vec::new());
+    for g in globs {
+        if g.parts == parts {
+            out.push(*g);
+            continue;
+        }
+        let pieces: Vec<Glob> = (0..parts / g.parts)
+            .map(|_| Glob {
+                id: new_glob_id(next_glob),
+                parts,
+                ..*g
+            })
+            .collect();
+        refined.push(g.id);
+        created.push(ids(&pieces));
+        out.extend(pieces);
+    }
+    if !refined.is_empty() {
+        script.push(vec![Step::Refine {
+            globs: refined,
+            created,
+            parts,
+        }]);
+    }
+    out
+}
+
+/// `+` e `−` (soma com o oposto). Com peças, as duas células são antes repartidas no MMC dos
+/// tamanhos, uma fase por célula (ESPEC-v2 §10); `assemble` garantiu MMC ≤ 12.
+pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool, next_glob: &mut u64) -> Built {
     let mut script = vec![vec![Step::Wrap {
         mother,
         children: vec![a.id, b.id],
     }]];
-    let mut moved = b.globs.clone();
+    let parts = common_parts(a.globs.iter().chain(&b.globs)) as u8;
+    let a_items = refine(&mut script, &a.globs, parts, next_glob);
+    let mut moved = refine(&mut script, &b.globs, parts, next_glob);
     if subtract && !moved.is_empty() {
         script.push(vec![Step::Flip { globs: ids(&moved) }]);
         flip_all(&mut moved);
@@ -247,7 +294,7 @@ pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool) -> Built {
             into: a.id,
         }]);
     }
-    let all: Vec<Glob> = a.globs.iter().copied().chain(moved).collect();
+    let all: Vec<Glob> = a_items.into_iter().chain(moved).collect();
     let result = annihilate(&mut script, &all);
     script.push(vec![Step::Collapse {
         mother,
@@ -502,6 +549,7 @@ pub fn script_subst(mother: CellId, a: &Cell, b: &Cell, next_glob: &mut u64) -> 
                     id: new_glob_id(next_glob),
                     sign,
                     degree: d - 1,
+                    parts: 1,
                 })
                 .collect();
             unpacked.push((g.id, ids(&created)));

@@ -19,12 +19,17 @@
     { op: "subst", title: "Substituir x por um número (S)", label: "x =" },
   ];
   const algebra = $derived(app.scene.module === "algebra");
-  // Frações entra no seu marco (M14).
+  const fractions = $derived(app.scene.module === "fractions");
   const modules: { module: Module; label: string }[] = [
     { module: "integers", label: "Inteiros" },
     { module: "algebra", label: "Álgebra" },
     { module: "mystery", label: "Mistério" },
+    { module: "fractions", label: "Frações" },
   ];
+  // Tamanho da peça (ESPEC-v2 §10.1): inteiro, ½ … 1/12.
+  const PIECE_LABEL = ["", "1", "½", "⅓", "¼", "⅕", "⅙", "⅐", "⅛", "⅑", "⅒", "1/11", "1/12"];
+  const PIECE_NAME = ["", "inteiro", "meio", "terço", "quarto", "quinto", "sexto", "sétimo", "oitavo", "nono", "décimo", "onze avos", "doze avos"];
+  const pieces = Array.from({ length: 12 }, (_, i) => i + 1);
 
   const speeds: { speed: Speed; label: string; title: string }[] = [
     { speed: 1, label: "1×", title: "Normal" },
@@ -105,6 +110,19 @@
       >
     {/if}
   </div>
+  {#if fractions}
+    <h2>Peça</h2>
+    <div class="pieces" role="group" aria-label="Tamanho da peça">
+      {#each pieces as p (p)}
+        <button
+          title="Peça: {PIECE_NAME[p]}"
+          class:active={app.piece === p}
+          aria-pressed={app.piece === p}
+          onclick={() => (app.piece = p)}>{PIECE_LABEL[p]}</button
+        >
+      {/each}
+    </div>
+  {/if}
 
   <hr />
 
@@ -137,6 +155,20 @@
       >
     {/if}
   </div>
+  {#if fractions}
+    <div class="pieceOps">
+      <button
+        title="Lupa: reparte a célula escolhida em peças do tamanho escolhido"
+        disabled={app.locked || !pickedCell || app.piece === 1}
+        onclick={() => assembly.refine()}>Lupa</button
+      >
+      <button
+        title="Juntar: peças que completam um inteiro viram um ponto"
+        disabled={app.locked || !pickedCell}
+        onclick={() => assembly.coarsen()}>Juntar</button
+      >
+    </div>
+  {/if}
 
   <hr />
 
@@ -238,6 +270,25 @@
   }
   .key.var {
     font-style: italic;
+  }
+  .pieces {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .pieces button {
+    height: 28px;
+    padding: 0;
+    font-size: 14px;
+  }
+  .pieceOps {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .pieceOps button {
+    height: 36px;
+    font-size: 14px;
   }
   .modules {
     display: grid;

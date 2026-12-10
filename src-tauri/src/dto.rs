@@ -55,6 +55,7 @@ pub enum ModuleDto {
     Integers,
     Algebra,
     Mystery,
+    Fractions,
 }
 
 impl From<ModuleDto> for Module {
@@ -63,6 +64,7 @@ impl From<ModuleDto> for Module {
             ModuleDto::Integers => Module::Integers,
             ModuleDto::Algebra => Module::Algebra,
             ModuleDto::Mystery => Module::Mystery,
+            ModuleDto::Fractions => Module::Fractions,
         }
     }
 }
@@ -72,7 +74,8 @@ impl From<Module> for ModuleDto {
         match m {
             Module::Algebra => ModuleDto::Algebra,
             Module::Mystery => ModuleDto::Mystery,
-            _ => ModuleDto::Integers,
+            Module::Fractions => ModuleDto::Fractions,
+            Module::Integers => ModuleDto::Integers,
         }
     }
 }
@@ -114,6 +117,8 @@ pub struct GlobDto {
     pub sign: SignDto,
     /// 0 = ponto; ≥ 1 = caixa x^grau (ESPEC-v2 §3).
     pub degree: u8,
+    /// Tamanho da peça (ESPEC-v2 §10): 1 = inteiro; d = 1/d.
+    pub parts: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -262,6 +267,7 @@ impl CellDto {
                     Sign::Neg => SignDto::Neg,
                 },
                 degree: g.degree,
+                parts: g.parts,
             })
             .collect();
         CellDto {

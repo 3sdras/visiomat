@@ -202,7 +202,28 @@ export class Assembly {
 
   /** Cria uma célula e a usa como o operando que o estado pedir. */
   newCell(value: number) {
-    this.create((p) => api.createCell(value, p.x, p.y));
+    const parts = app.scene.module === "fractions" ? app.piece : 1;
+    this.create((p) => api.createCell(value, p.x, p.y, parts));
+  }
+
+  /** Lupa (ESPEC-v2 §10.1): reparte a célula escolhida em peças do tamanho do seletor. */
+  refine() {
+    this.transform((a) => api.refine(a, app.piece));
+  }
+
+  /** Juntar: grupos completos de peças da célula escolhida viram pontos inteiros. */
+  coarsen() {
+    this.transform((a) => api.coarsen(a));
+  }
+
+  /** Lupa e Juntar: reação da própria célula, que continua escolhida. */
+  private transform(request: (a: number) => Promise<EvalDto>) {
+    this.act(async () => {
+      const m = app.mode;
+      if (m.kind !== "picked" || app.equation(m.a)) return;
+      await this.play(m.a, request(m.a), false);
+      if (app.scene.cells.some((c) => c.id === m.a && c.topLevel)) app.mode = { kind: "picked", a: m.a };
+    });
   }
 
   /** Cria uma caixa `x` (módulo Álgebra), usada como os dígitos. */

@@ -4,13 +4,15 @@ export type Sign = "pos" | "neg";
 export type CellKind = "loose" | "assembled" | "evaluated";
 export type Level = "ok" | "warning" | "error";
 export type OpName = "add" | "sub" | "mul" | "div" | "pow" | "subst";
-export type Module = "integers" | "algebra" | "mystery";
+export type Module = "integers" | "algebra" | "mystery" | "fractions";
 
 export interface GlobDto {
   id: number;
   sign: Sign;
   /** 0 = ponto; ≥ 1 = caixa x^grau. */
   degree: number;
+  /** Tamanho da peça (ESPEC-v2 §10): 1 = inteiro; d = 1/d. */
+  parts: number;
 }
 
 export interface CellDto {
@@ -89,6 +91,8 @@ export type Step =
   | { type: "setAside"; globs: number[] }
   | { type: "pack"; globs: number[]; by: number }
   | { type: "unpack"; boxes: [number, number[]][]; flip: boolean }
+  | { type: "refine"; globs: number[]; created: number[][]; parts: number }
+  | { type: "coarsen"; groups: [number[], number][] }
   | { type: "collapse"; mother: number; result: number[] }
   | { type: "spawn"; cell: number };
 

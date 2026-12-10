@@ -2,7 +2,7 @@ import { Container, Graphics, Text } from "pixi.js";
 import type { CellDto, Known } from "../types";
 import { Item, type GlobArt } from "./art";
 import { dashedRoundRect } from "./dash";
-import { BOX, cellLayout, motherLayout, type Slot } from "./layout";
+import { BOX, cellLayout, kindOf, motherLayout, type Slot } from "./layout";
 import { theme } from "./theme";
 
 export type Highlight = "none" | "picked" | "candidate";
@@ -27,6 +27,8 @@ export interface MotherSnapshot {
   children: ChildSnapshot[];
   /** Posição de cada glóbulo visível, relativa ao centro da mãe. */
   globs: Map<number, Slot>;
+  /** Lupa ou Juntar (ESPEC-v2 §10.1): a reação é da própria célula, sem filhos emoldurados. */
+  solo?: boolean;
 }
 
 const textStyle = (size: number) => ({ fontFamily: theme.font, fontSize: size, fill: theme.text });
@@ -105,7 +107,7 @@ export class CellView {
     for (const [id, v] of this.childViews) {
       const { x, y } = v.container.position;
       children.push({ id, x, y, width: v.width, height: v.height, label: v.label.text });
-      for (const [gid, sprite] of v.sprites) globs.set(gid, { x: x + sprite.x, y: y + sprite.y });
+      for (const [gid, sprite] of v.sprites) globs.set(gid, { x: x + sprite.x, y: y + sprite.y, r: sprite.rotation });
     }
     return {
       width: this.width,
@@ -115,6 +117,23 @@ export class CellView {
       op: { x: this.opText.x, y: this.opText.y },
       children,
       globs,
+    };
+  }
+
+  /** Retrato de uma célula solta ou compacta como "mãe" de si mesma (lupa, Juntar). */
+  soloSnapshot(id: number): MotherSnapshot {
+    const globs = new Map<number, Slot>();
+    for (const [gid, s] of this.sprites) globs.set(gid, { x: s.x, y: s.y, r: s.rotation });
+    const { width, height } = this;
+    return {
+      width,
+      height,
+      label: this.label.text,
+      opSymbol: "",
+      op: { x: 0, y: 0 },
+      children: [{ id, x: 0, y: 0, width, height, label: "" }],
+      globs,
+      solo: true,
     };
   }
 
@@ -151,7 +170,7 @@ export class CellView {
     this.clearChildren();
     this.dashed = false;
     this.opText.visible = false;
-    const layout = cellLayout(cell.globs.map((g) => g.degree));
+    const layout = cellLayout(cell.globs.map(kindOf));
     this.width = layout.width;
     this.height = layout.height;
 
@@ -172,10 +191,11 @@ export class CellView {
         this.sprites.set(g.id, sprite);
         this.globLayer.addChild(sprite);
       }
-      sprite.set(g.sign, g.degree, this.known);
+      sprite.set(g.sign, g.degree, this.known, g.parts);
       sprite.position.set(layout.slots[i].x, layout.slots[i].y);
+      sprite.rotation = layout.slots[i].r ?? 0;
       // Esmaecida: só a faixa de pontos.
-      sprite.alpha = layout.faded && g.degree === 0 ? 0.3 : 1;
+      sprite.alpha = layout.faded && kindOf(g) === 0 ? 0.3 : 1;
     });
     this.badge.visible = layout.faded;
     this.badge.text = cell.value;

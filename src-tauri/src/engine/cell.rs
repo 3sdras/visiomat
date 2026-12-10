@@ -28,12 +28,14 @@ impl Sign {
     }
 }
 
-/// Item de uma célula: ponto (grau 0, vale 1/den) ou caixa x^grau (ESPEC-v2 §3).
+/// Item de uma célula: ponto (grau 0) ou caixa x^grau (ESPEC-v2 §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glob {
     pub id: GlobId,
     pub sign: Sign,
     pub degree: Degree,
+    /// Tamanho da peça (ESPEC-v2 §10): 1 = item inteiro; d = peça de 1/d (só no módulo Frações).
+    pub parts: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -8,6 +8,7 @@ use super::q::Q;
 use super::script::{Script, Step};
 
 mod equation;
+mod fractions;
 mod mystery;
 
 pub use equation::{Equation, Verdict};
@@ -157,6 +158,7 @@ impl Scene {
                 id: ops::new_glob_id(&mut self.next_glob),
                 sign,
                 degree: 0,
+                parts: 1,
             })
             .collect();
         let id = self.new_cell_id();
@@ -184,6 +186,7 @@ impl Scene {
             id: ops::new_glob_id(&mut self.next_glob),
             sign: Sign::Pos,
             degree: 1,
+            parts: 1,
         };
         let id = self.new_cell_id();
         let cell = Cell {
@@ -246,6 +249,7 @@ impl Scene {
             return Err(ERR_SAME_CELL.into());
         }
         let (ca, cb) = (self.operand(a)?, self.operand(b)?);
+        self.check_pieces(op, ca, cb)?;
         ops::compute(self.module, op, &ca.value, &cb.value)?;
         let expr = compose(Some(op), ca, Some(cb));
         let (x, y) = (ca.x, ca.y);
@@ -338,8 +342,8 @@ impl Scene {
                 let out = ops::compute(self.module, op, &a.value, &b.value)?;
                 let rest = out.remainder.map(|_| self.new_cell_id());
                 let built = match op {
-                    Op::Add => ops::script_add(mother, a, b, false),
-                    Op::Sub => ops::script_add(mother, a, b, true),
+                    Op::Add => ops::script_add(mother, a, b, false, &mut self.next_glob),
+                    Op::Sub => ops::script_add(mother, a, b, true, &mut self.next_glob),
                     Op::Mul => ops::script_mul(mother, a, b, &mut self.next_glob),
                     Op::Div => ops::script_div(mother, a, b, rest),
                     Op::Pow => ops::script_pow(mother, a, b, &mut self.next_glob),

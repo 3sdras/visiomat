@@ -1,12 +1,12 @@
 import { gsap } from "gsap";
 import { Application, Container, type FederatedPointerEvent } from "pixi.js";
 import type { Tool } from "../state.svelte";
-import type { CellDto, EquationDto, OpenedDto, Script, Step } from "../types";
+import type { CellDto, EquationDto, Module, OpenedDto, Script, Step } from "../types";
 import { Camera, type View } from "./camera";
 import { GlobArt, detailAt } from "./art";
 import { CellView, type Highlight } from "./cellView";
 import { EquationView } from "./equationView";
-import { BOX, LABEL_SPACE, cellLayout, dots } from "./layout";
+import { BOX, LABEL_SPACE, cellLayout, dots, kindOf, setBigDots } from "./layout";
 import { Reaction, type RestTarget } from "./reaction";
 import { theme } from "./theme";
 
@@ -65,8 +65,8 @@ export class SceneView {
   private views = new Map<number, CellView | EquationView>();
   private cells: CellDto[] = [];
   private equations: EquationDto[] = [];
-  /** Letra das caixas: `?` na Caixa-mistério. */
-  private letter = "x";
+  /** Módulo da cena: decide a letra das caixas e o tamanho dos pontos. */
+  private module: Module = "integers";
   private picked: number | null = null;
   private candidates = false;
   private hovered: number | null = null;
@@ -108,7 +108,7 @@ export class SceneView {
     this.app = app;
     host.appendChild(app.canvas);
     this.art = new GlobArt(app.renderer);
-    this.art.letter = this.letter;
+    this.art.letter = this.module === "mystery" ? "?" : "x";
     app.stage.addChild(this.world);
     app.stage.eventMode = "static";
     app.stage.hitArea = app.screen;
@@ -155,12 +155,16 @@ export class SceneView {
     this.sync();
   }
 
-  /** Troca a letra das caixas; as vistas são refeitas com a letra nova. */
-  setLetter(letter: string) {
-    if (letter === this.letter) return;
-    this.letter = letter;
+  /**
+   * Módulo da cena: caixa `?` na Caixa-mistério (ESPEC-v2 §9) e pontos do tamanho da pizza nas
+   * Frações (§10.1). As vistas são refeitas com o desenho novo.
+   */
+  setModule(module: Module) {
+    if (module === this.module) return;
+    this.module = module;
+    setBigDots(module === "fractions");
     if (!this.art) return;
-    this.art.letter = letter;
+    this.art.letter = module === "mystery" ? "?" : "x";
     for (const v of this.views.values()) v.destroy();
     this.views.clear();
     this.sync();
@@ -190,7 +194,9 @@ export class SceneView {
       const view = this.motherView(motherId);
       const mother = before.find((c) => c.id === motherId);
       if (!this.art || !view || !mother) continue;
-      const children = before.filter((c) => mother.children.includes(c.id));
+      // Lupa e Juntar: a reação é da própria célula (ESPEC-v2 §10.1).
+      const solo = mother.kind !== "assembled";
+      const children = solo ? [mother] : before.filter((c) => mother.children.includes(c.id));
       // Um deslize em curso (balança recém-empurrada pelo Conferir) termina antes de medir a origem.
       const item = view.container.parent === this.world ? view.container : view.container.parent;
       if (item) for (const t of gsap.getTweensOf(item)) t.progress(1);
@@ -199,7 +205,7 @@ export class SceneView {
       const rest = restDto && list.length === 1 ? { x: restDto.x - origin.x, y: restDto.y - origin.y } : null;
       const reaction = new Reaction(
         this.art,
-        view.snapshot(),
+        solo ? view.soloSnapshot(mother.id) : view.snapshot(),
         children,
         script,
         rest,
@@ -423,8 +429,8 @@ export class SceneView {
 
   /** Lugar livre à direita de `anchor` para `cell` (ex.: célula resto ao lado do quociente). */
   besidePoint(anchor: CellDto, cell: CellDto) {
-    const aw = cellLayout(anchor.globs.map((g) => g.degree)).width;
-    const cw = cellLayout(cell.globs.map((g) => g.degree)).width;
+    const aw = cellLayout(anchor.globs.map(kindOf)).width;
+    const cw = cellLayout(cell.globs.map(kindOf)).width;
     const x0 = anchor.x + aw / 2 + SPAWN_MARGIN + cw / 2;
     for (let k = 0; k < 20; k++) {
       const p = { x: x0 + k * SPAWN_STEP, y: anchor.y };
