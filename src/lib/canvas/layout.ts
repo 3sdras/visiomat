@@ -54,14 +54,21 @@ export interface CellLayout {
 
 /**
  * `degrees`: o tipo de cada item (`kindOf`), na ordem dos glóbulos: grau, ou −d para a peça de 1/d.
- * As peças de 1/d se arrumam em pizzas de d fatias, na ordem recebida.
+ * As peças de 1/d se arrumam em pizzas de d fatias, na ordem recebida. `apart`: itens que vão para
+ * uma faixa própria logo abaixo da do mesmo tipo (Frações: os vermelhos longe dos azuis, ESPEC-v3 §6).
  */
-export function cellLayout(degrees: number[], capped = true): CellLayout {
-  const groups = new Map<number, number[]>();
-  degrees.forEach((d, i) => groups.set(d, [...(groups.get(d) ?? []), i]));
-  const bands = [...groups.entries()]
-    .sort(([a], [b]) => b - a)
-    .map(([degree, items]) => {
+export function cellLayout(degrees: number[], capped = true, apart?: boolean[]): CellLayout {
+  const groups = new Map<string, { degree: number; below: boolean; items: number[] }>();
+  degrees.forEach((degree, i) => {
+    const below = apart?.[i] ?? false;
+    const key = `${degree}|${below}`;
+    const g = groups.get(key) ?? { degree, below, items: [] };
+    g.items.push(i);
+    groups.set(key, g);
+  });
+  const bands = [...groups.values()]
+    .sort((a, b) => b.degree - a.degree || Number(a.below) - Number(b.below))
+    .map(({ degree, items }) => {
       const pie = degree < 0 ? -degree : 1;
       const step = degree < 0 || (degree === 0 && bigDots) ? PIE_STEP : degree === 0 ? STEP : BOX_STEP;
       const faded = capped && degree === 0 && items.length > MAX_SHOWN;

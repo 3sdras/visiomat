@@ -62,8 +62,12 @@ os outros módulos não mudam.
   de cada item (o inteiro ganha todos os cortes, a fatia só os de dentro), pausa, as fatias se separam e encaixam
   nas pizzas, e o rótulo da filha mostra o mesmo valor em peças novas: `4/3 = 8/6` (texto do Rust, no passo
   `Refine.label`). A lupa sozinha também mostra os cortes.
-- **Montagem**: os rótulos das filhas e o sinal da operação ficam à vista até a junção; na subtração o sinal pulsa
-  e as peças viram vermelhas uma a uma; na junção cada peça vai para o seu lugar, uma de cada vez; os pares azul e
-  vermelho se anulam um de cada vez; o resultado assenta devagar.
+- **Montagem** (qualquer conta do módulo): os rótulos das filhas e o sinal da operação ficam à vista até a junção;
+  na subtração o sinal pulsa e as peças viram vermelhas uma a uma; na junção a moldura que esvazia some logo e cada
+  peça vai para o seu lugar, uma de cada vez; durante a reação azuis e vermelhos ficam em faixas de pizzas
+  separadas (azuis em cima), para se ver quem anula quem; os pares se anulam um de cada vez; a caixa só encolhe
+  depois que a última peça chega; o resultado assenta devagar. A câmera enquadra também a legenda.
+- **Legendas**: só na soma e na subtração que precisam de denominador comum, geradas pelo Rust com os nomes das
+  peças, para qualquer conta. As outras operações não têm legenda.
 - Em 1×, `4/3 − 1/2` leva uns 18 s; os botões de velocidade e o Passo a passo valem como antes.
 - `Step::Refine` ganha `label` e `caption` (opcionais, só na soma); o simulador os ignora.

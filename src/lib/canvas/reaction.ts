@@ -435,7 +435,7 @@ export class Reaction {
     const dur = this.slow ? SLOW.layout : d * 0.6;
     const spread = Math.max(0, ...this.delay.values());
     if (spawned) this.spawn(t, dur);
-    else this.relayout(t + layoutAt, dur, collapse);
+    else this.relayout(t + layoutAt, dur, collapse, spread);
     this.t += Math.max(d, effectEnd, layoutAt + dur + spread);
   }
 
@@ -744,7 +744,12 @@ export class Reaction {
     // …e lugar para o rótulo de cada filha embaixo dela.
     const items = this.bins.map((b) => ({
       b,
-      l: cellLayout(this.degrees(b.globs), false),
+      // Frações: azuis e vermelhos em faixas separadas, para ver quem anula quem.
+      l: cellLayout(
+        this.degrees(b.globs),
+        false,
+        this.slow ? b.globs.map((g) => this.sign.get(g) === "neg") : undefined,
+      ),
       below: this.slow && !this.faded && this.pills.has(b.key) ? SLOW.pill : 0,
     }));
     const rows: { items: typeof items; w: number; h: number }[] = [];
@@ -801,12 +806,15 @@ export class Reaction {
     return { width: c.width, height: c.height, rects: new Map(), slots };
   }
 
-  private relayout(at: number, dur: number, collapse: boolean) {
+  /** `spread`: a maior espera de um glóbulo; nas Frações a caixa só assenta depois do último. */
+  private relayout(at: number, dur: number, collapse: boolean, spread = 0) {
+    const boxDur = this.slow ? dur + spread : dur;
     const lay = collapse ? this.collapsed() : this.arrange();
     const ease = collapse ? (this.slow ? "power2.inOut" : "elastic.out(1, 0.75)") : this.slow ? "power2.inOut" : "back.out(1.4)";
     const { width, height } = lay;
-    this.tl.call(() => this.onSize?.(width, height), [], at);
-    this.tl.to(this.box, { w: lay.width, h: lay.height, duration: dur, ease: "back.out(1.2)", onUpdate: this.drawBody }, at);
+    // A legenda, enquanto à vista, também precisa caber.
+    this.tl.call(() => this.onSize?.(Math.max(width, this.faded ? 0 : (this.caption?.c.width ?? 0)), height), [], at);
+    this.tl.to(this.box, { w: lay.width, h: lay.height, duration: boxDur, ease: "back.out(1.2)", onUpdate: this.drawBody }, at);
     if (collapse) {
       this.tl.call(() => {
         this.box.dashed = false;
@@ -823,7 +831,8 @@ export class Reaction {
     const keys = new Set(framed.map((b) => b.key));
     for (const [key, f] of this.frames) {
       if (keys.has(key)) continue;
-      this.tl.to(f.r, { a: 0, duration: dur * 0.6, onUpdate: f.draw }, at);
+      // Frações: a moldura que esvaziou some logo, sem cruzar com a que fica.
+      this.tl.to(f.r, { a: 0, duration: this.slow ? 0.35 : dur * 0.6, onUpdate: f.draw }, at);
       this.frames.delete(key);
     }
     for (const b of framed) {
@@ -835,7 +844,7 @@ export class Reaction {
         this.frameLayer.addChild(f.g);
       }
       const a = this.dimmed.has(b.key) ? 0.35 : 1;
-      this.tl.to(f.r, { ...rect, a, duration: dur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
+      this.tl.to(f.r, { ...rect, a, duration: boxDur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
       // O rótulo da filha acompanha a moldura.
       const p = this.pills.get(b.key)?.pill;
       if (p) this.tl.to(p.c, { x: rect.x, y: rect.y + rect.h / 2 + 8 + p.h / 2, duration: dur, ease: "power2.inOut" }, at);
@@ -913,6 +922,9 @@ export class Reaction {
       this.container.addChild(this.caption.c);
       this.drawBody();
       this.tl.to(this.caption.c, { alpha: 1, duration: 0.6 }, at);
+      const { w, h } = this.box;
+      const width = this.caption.c.width;
+      this.tl.call(() => this.onSize?.(Math.max(w, width), h), [], at);
       at += SLOW.caption;
     }
     const lines: Graphics[] = [];
