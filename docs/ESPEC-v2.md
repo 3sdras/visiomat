@@ -16,7 +16,7 @@ As seções 1–10 valem para os marcos M7–M15, no nível de detalhe da v1.
 
 ## 2. Módulos
 Seletor no topo da barra lateral: um botão por módulo (Inteiros, Álgebra, Mistério, Frações).
-A barra lateral cabe em 1280×800 sem rolar em todos os módulos: botões de operação três por linha, peças quatro por linha; velocidade e Passo a passo ficam na barra de status, à direita. O painel direito recolhe (ESPEC §7) e
+A barra lateral cabe em 1280×800 sem rolar em todos os módulos: botões de operação três por linha, peças quatro por linha, em fração empilhada (1 sobre o denominador) do tamanho das teclas numéricas; velocidade e Passo a passo ficam na barra de status, à direita. O painel direito recolhe (ESPEC §7) e
 cada módulo lembra se ele está aberto; por padrão só o Mistério o abre, pelos controles do jogo. Cada módulo tem a sua cena; trocar de módulo não apaga a cena dos outros
 (tudo em memória, sem salvar em disco). O último módulo usado fica guardado entre sessões.
 

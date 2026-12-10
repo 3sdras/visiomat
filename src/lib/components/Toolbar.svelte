@@ -26,8 +26,7 @@
     { module: "mystery", label: "Mistério" },
     { module: "fractions", label: "Frações" },
   ];
-  // Tamanho da peça (ESPEC-v2 §10.1): inteiro, ½ … 1/12.
-  const PIECE_LABEL = ["", "1", "½", "⅓", "¼", "⅕", "⅙", "⅐", "⅛", "⅑", "⅒", "1/11", "1/12"];
+  // Tamanho da peça (ESPEC-v2 §10.1): inteiro, ½ … 1/12, em fração empilhada (os glifos ½ ⅓ … são miúdos demais).
   const PIECE_NAME = ["", "inteiro", "meio", "terço", "quarto", "quinto", "sexto", "sétimo", "oitavo", "nono", "décimo", "onze avos", "doze avos"];
   const pieces = Array.from({ length: 12 }, (_, i) => i + 1);
 
@@ -146,9 +145,11 @@
       {#each pieces as p (p)}
         <button
           title="Peça: {PIECE_NAME[p]}"
+          aria-label="Peça: {PIECE_NAME[p]}"
           class:active={app.piece === p}
           aria-pressed={app.piece === p}
-          onclick={() => (app.piece = p)}>{PIECE_LABEL[p]}</button
+          onclick={() => (app.piece = p)}
+          >{#if p === 1}1{:else}<span class="frac"><span>1</span><span>{p}</span></span>{/if}</button
         >
       {/each}
     </div>
@@ -320,9 +321,23 @@
     gap: 4px;
   }
   .pieces button {
-    height: 26px;
+    display: grid;
+    place-items: center;
+    height: 44px;
     padding: 0;
-    font-size: 13px;
+    font-size: 19px;
+  }
+  .frac {
+    display: grid;
+    justify-items: center;
+    font-size: 15px;
+  }
+  .frac span:last-child {
+    min-width: 1.3em;
+    margin-top: 2px;
+    padding-top: 2px;
+    border-top: 1.5px solid currentColor;
+    text-align: center;
   }
   .pieceOps {
     display: grid;
