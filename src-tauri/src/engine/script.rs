@@ -72,6 +72,12 @@ pub enum Step {
         globs: Vec<GlobId>,
         created: Vec<Vec<GlobId>>,
         parts: u8,
+        /// Soma e subtração: o texto da célula repartida (`8/6`), para o rótulo `4/3 = 8/6`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        /// A primeira lupa de uma soma: a legenda que explica o denominador comum.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        caption: Option<String>,
     },
     /// Juntar e Simplificar: cada grupo de k peças iguais de 1/p (k divisor de p) vira uma peça de
     /// 1/(p/k); k = p dá o ponto inteiro.

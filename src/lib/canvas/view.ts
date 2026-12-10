@@ -22,6 +22,9 @@ const NUDGE_GAP = 24;
 const DIMMED = 0.15;
 /** Pausa no resultado antes de voltar à vista aberta. */
 const REPLAY_HOLD = 0.6;
+/** Frações (ESPEC-v3 §6): escala de início e o máximo do enquadramento automático. */
+const FRACTIONS_SCALE = 2;
+const FIT_MAX_SCALE = 3;
 
 export interface ViewHandlers {
   click(id: number): void;
@@ -120,7 +123,7 @@ export class SceneView {
     app.stage.hitArea = app.screen;
     app.stage.on("pointerdown", (e) => this.onBackgroundDown(e));
     this.camera = new Camera(this.world, () => app.screen, () => this.onScale());
-    this.camera.reset(false);
+    this.camera.reset(false, this.baseScale());
     app.ticker.add(this.onTick);
 
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
@@ -168,7 +171,10 @@ export class SceneView {
    */
   setModule(module: Module) {
     if (module === this.module) return;
+    const fractions = (this.module === "fractions") !== (module === "fractions");
     this.module = module;
+    // Frações começam de perto (ESPEC-v3 §6).
+    if (fractions) this.camera?.reset(false, this.baseScale());
     setBigDots(module === "fractions");
     if (!this.art) return;
     this.art.letter = module === "mystery" ? "?" : "x";
@@ -221,8 +227,13 @@ export class SceneView {
         rest,
         this.textResolution(),
         detailAt(this.boxPx),
+        null,
+        this.module === "fractions",
       );
       reaction.container.position.copyFrom(origin);
+      // Frações: a câmera acompanha a reação, que cresce e encolhe (ESPEC-v3 §6).
+      if (this.module === "fractions" && list.length === 1)
+        reaction.onSize = (w, h) => this.frame(origin.x, origin.y, w, h + 2 * LABEL_SPACE);
       view.container.visible = false;
       this.world.addChild(reaction.container);
       started.push({ reaction, view });
@@ -304,6 +315,7 @@ export class SceneView {
       this.textResolution(),
       detailAt(this.boxPx),
       iso.opened.known,
+      this.module === "fractions",
     );
     reaction.container.position.copyFrom(iso.view.container.position);
     this.prepare(reaction);
@@ -423,7 +435,32 @@ export class SceneView {
   }
 
   resetCamera() {
-    this.camera?.reset();
+    this.camera?.reset(true, this.baseScale());
+  }
+
+  /** Escala de início: Frações de perto, para as fatias se lerem (ESPEC-v3 §6). */
+  private baseScale() {
+    return this.module === "fractions" ? FRACTIONS_SCALE : 1;
+  }
+
+  /**
+   * Frações (ESPEC-v3 §6): a conta de centro (x, y) e tamanho w×h ocupa ~75% da vista. A câmera
+   * só se mexe se ela ficar pequena (< 55%), grande demais (> 92%) ou fora da vista.
+   */
+  private frame(x: number, y: number, w: number, h: number) {
+    if (!this.camera || !this.app) return;
+    const { width, height } = this.app.screen;
+    const s = this.camera.scale;
+    const fill = Math.max((w * s) / width, (h * s) / height);
+    const sx = this.world.x + x * s;
+    const sy = this.world.y + y * s;
+    const inside =
+      sx - (w * s) / 2 >= 0 && sx + (w * s) / 2 <= width && sy - (h * s) / 2 >= 0 && sy + (h * s) / 2 <= height;
+    const off = fill < 0.55 || fill > 0.92;
+    if (inside && !off) return;
+    const fit = Math.min(FIT_MAX_SCALE, (width * 0.75) / w, (height * 0.75) / h);
+    const scale = off ? Math.max(fit, MIN_SCALE) : s;
+    this.camera.centerOn(x, y, scale, true, 0.9);
   }
 
   /** Lugar livre perto do centro da vista para uma célula nova. */
@@ -465,6 +502,7 @@ export class SceneView {
     const s = this.camera.scale;
     const w = view.footprint;
     const h = view.height + 2 * LABEL_SPACE;
+    if (this.module === "fractions") return this.frame(item.x, item.y, w, h);
     const sx = this.world.x + item.x * s;
     const sy = this.world.y + item.y * s;
     const inside =

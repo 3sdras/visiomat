@@ -99,19 +99,49 @@ class Frame {
   };
 }
 
-function pill(text: string, resolution: number) {
+function pill(text: string, resolution: number, fontSize = 16) {
   const c = new Container();
   const t = new Text({
     text,
-    style: { fontFamily: theme.font, fontSize: 16, fill: theme.text },
+    style: { fontFamily: theme.font, fontSize, fill: theme.text },
     resolution,
   });
   t.anchor.set(0.5);
-  const w = t.width + 20;
-  const h = t.height + 8;
-  c.addChild(new Graphics().roundRect(-w / 2, -h / 2, w, h, h / 2).fill(theme.pill), t);
-  return { c, h };
+  const bg = new Graphics();
+  c.addChild(bg, t);
+  const p = {
+    c,
+    h: 0,
+    /** Troca o texto; o fundo acompanha a largura nova. */
+    set(text: string) {
+      t.text = text;
+      const w = t.width + 20;
+      p.h = t.height + 8;
+      bg.clear().roundRect(-w / 2, -p.h / 2, w, p.h, p.h / 2).fill(theme.pill);
+    },
+  };
+  p.set(text);
+  return p;
 }
+
+type Pill = ReturnType<typeof pill>;
+type RefineStep = Extract<Step, { type: "refine" }>;
+
+/** Frações em ritmo de aula (ESPEC-v3 §6): tempos fixos, em segundos (a velocidade multiplica). */
+const SLOW = {
+  /** Legenda do denominador comum: aparece e fica um tempo antes do primeiro corte. */
+  caption: 1.6,
+  /** Cada linha de corte cresce do centro da pizza para a borda. */
+  cut: 0.35,
+  /** Pausa com os cortes desenhados, antes de as fatias se separarem. */
+  hold: 0.8,
+  /** Rearrumação (pizzas, junção, resultado). */
+  layout: 1.2,
+  /** Espaço entre as células filhas, para o sinal da operação ficar à vista. */
+  gap: 44,
+  /** Espaço embaixo de cada filha para o rótulo dela. */
+  pill: 36,
+};
 
 const jitter = () => (Math.random() - 0.5) * 2.4;
 
@@ -121,8 +151,17 @@ export class Reaction {
   private frameLayer = new Container();
   private globLayer = new Container();
   private box = { w: 0, h: 0, dashed: true };
-  private label: { c: Container; h: number };
+  private label: Pill;
   private fading: Container[] = [];
+  /** Frações: devagar, com legenda, cortes e rótulos das filhas até a junção (ESPEC-v3 §6). */
+  private slow: boolean;
+  private pills = new Map<string, { pill: Pill; text: string }>();
+  private op: Text;
+  private caption: Pill | null = null;
+  private faded = false;
+  private resolution: number;
+  /** Tamanho da reação a cada rearrumação (a vista ajusta a câmera nas Frações). */
+  onSize: ((width: number, height: number) => void) | null = null;
   private frames = new Map<string, Frame>();
   private sprites = new Map<number, Sprite>();
   private sign = new Map<number, Sign>();
@@ -161,12 +200,15 @@ export class Reaction {
     private detail: Detail,
     /** x conhecido (reexecução de uma substituição): a caixa aberta mostra o conteúdo. */
     private known: Known | null = null,
+    slow = false,
   ) {
+    this.slow = slow;
+    this.resolution = resolution;
     this.phases = chunk(script);
     this.power = snap.opSymbol === "^";
     this.exponentBin = this.power && snap.children[1] ? `c${snap.children[1].id}` : null;
     if (this.power && snap.children[0]) this.factors.add(`c${snap.children[0].id}`);
-    this.d = this.phases.length > 12 ? 0.35 : 0.5;
+    this.d = slow ? (this.phases.length > 12 ? 0.7 : 1) : this.phases.length > 12 ? 0.35 : 0.5;
     this.box.w = snap.width;
     this.box.h = snap.height;
     // Lupa e Juntar: a própria célula, de borda cheia e sem filho emoldurado.
@@ -191,6 +233,7 @@ export class Reaction {
         p.c.position.set(child.x, child.y + child.height / 2 + 8 + p.h / 2);
         this.container.addChild(p.c);
         this.fading.push(p.c);
+        this.pills.set(`c${child.id}`, { pill: p, text: child.label });
       }
       this.bins.push({ key: `c${child.id}`, frame: solo ? "none" : "cell", globs: dto.globs.map((g) => g.id) });
       dto.globs.forEach((g, i) => {
@@ -202,11 +245,11 @@ export class Reaction {
         this.addSprite(g.id, snap.globs.get(g.id) ?? shown ?? { x: child.x, y: child.y }, 1);
       });
     }
-    const op = new Text({
+    const op = (this.op = new Text({
       text: snap.opSymbol,
       style: { fontFamily: theme.font, fontSize: 30, fontWeight: "bold", fill: theme.text },
       resolution,
-    });
+    }));
     op.anchor.set(0.5);
     op.position.set(snap.op.x, snap.op.y);
     this.fading.push(op);
@@ -285,13 +328,20 @@ export class Reaction {
         switch (step.type) {
           case "wrap":
             this.tl.to(this.container.scale, { x: 1.03, y: 1.03, duration: d * 0.25, yoyo: true, repeat: 1 }, t);
-            this.tl.to(this.fading, { alpha: 0, duration: d * 0.5 }, t);
+            // Frações: os rótulos das filhas e o sinal ficam até a junção.
+            if (!this.slow) this.fadeLabels(t);
             effectEnd = Math.max(effectEnd, d * 0.5);
             break;
-          case "flip":
-            for (const id of step.globs) this.flip(id, t);
-            effectEnd = Math.max(effectEnd, d * 0.5);
+          case "flip": {
+            // Frações: o sinal pulsa e as peças viram uma a uma.
+            const n = step.globs.length;
+            const lead = this.slow ? 0.5 : 0;
+            const gap = this.slow && n > 1 ? Math.min(0.4, 2.4 / n) : 0;
+            if (this.slow) this.tl.to(this.op.scale, { x: 1.5, y: 1.5, duration: 0.3, yoyo: true, repeat: 1 }, t);
+            step.globs.forEach((id, i) => this.flip(id, t + lead + i * gap));
+            effectEnd = Math.max(effectEnd, lead + (n - 1) * gap + d * 0.5);
             break;
+          }
           case "merge": {
             // Para dentro de um filho (soma) ou da própria mãe (produto).
             const child = this.bins.some((b) => b.key === `c${step.into}`);
@@ -301,12 +351,21 @@ export class Reaction {
               this.move(step.globs, `m${step.into}`, "cell", true);
               this.factors.add(`m${step.into}`);
             } else this.move(step.globs, `m${step.into}`, "none");
+            if (this.slow) {
+              // Uma peça de cada vez para o seu lugar.
+              const gap = Math.min(0.35, 3 / step.globs.length);
+              step.globs.forEach((g, i) => this.delay.set(g, i * gap));
+              this.fadeLabels(t);
+            }
             break;
           }
-          case "annihilate":
-            for (const [a, b] of step.pairs) this.annihilate(a, b, t);
-            layoutAt = Math.max(layoutAt, d * 0.7);
+          case "annihilate": {
+            // Frações: um par de cada vez.
+            const gap = this.slow ? Math.min(1, 5 / step.pairs.length) : 0;
+            step.pairs.forEach(([a, b], i) => this.annihilate(a, b, t + i * gap));
+            layoutAt = Math.max(layoutAt, (step.pairs.length - 1) * gap + d * 0.7);
             break;
+          }
           case "clone":
             this.clone(step.trigger, step.source, step.created, t);
             layoutAt = Math.max(layoutAt, off + d * 0.25);
@@ -341,11 +400,13 @@ export class Reaction {
           case "setAside":
             this.move(step.globs, "aside", "none");
             break;
-          case "refine":
-            step.globs.forEach((g, k) => this.refine(g, step.created[k], step.parts, t));
-            effectEnd = Math.max(effectEnd, d * 0.6);
-            layoutAt = Math.max(layoutAt, d * 0.6);
+          case "refine": {
+            const end = this.slow ? this.slowRefine(step, t) : d * 0.6;
+            if (!this.slow) step.globs.forEach((g, k) => this.refine(g, step.created[k], step.parts, t));
+            effectEnd = Math.max(effectEnd, end);
+            layoutAt = Math.max(layoutAt, end);
             break;
+          }
           case "coarsen":
             for (const [pieces, whole] of step.groups) this.coarsen(pieces, whole, t);
             effectEnd = Math.max(effectEnd, d * 0.8);
@@ -357,6 +418,7 @@ export class Reaction {
             this.bins = [{ key: "result", frame: "none", globs: step.result }];
             if (aside) this.bins.push(aside);
             collapse = true;
+            this.fadeLabels(t);
             // Rede de segurança: nada além do resultado e do resto sobrevive ao colapso.
             const keep = new Set([...result, ...(aside?.globs ?? [])]);
             const extra = [...this.sprites.keys()].filter((g) => !keep.has(g) && this.pos.has(g));
@@ -370,7 +432,7 @@ export class Reaction {
       }
     });
     const t = this.t;
-    const dur = d * 0.6;
+    const dur = this.slow ? SLOW.layout : d * 0.6;
     const spread = Math.max(0, ...this.delay.values());
     if (spawned) this.spawn(t, dur);
     else this.relayout(t + layoutAt, dur, collapse);
@@ -677,33 +739,41 @@ export class Reaction {
   }
 
   private arrange(): Layout {
-    const items = this.bins.map((b) => ({ b, l: cellLayout(this.degrees(b.globs), false) }));
+    // Frações: espaço para o sinal entre as filhas enquanto ele está à vista.
+    const gap = this.slow && !this.faded ? SLOW.gap : GAP;
+    // …e lugar para o rótulo de cada filha embaixo dela.
+    const items = this.bins.map((b) => ({
+      b,
+      l: cellLayout(this.degrees(b.globs), false),
+      below: this.slow && !this.faded && this.pills.has(b.key) ? SLOW.pill : 0,
+    }));
     const rows: { items: typeof items; w: number; h: number }[] = [];
     for (const it of items) {
       const row = rows[rows.length - 1];
-      if (row && row.w + GAP + it.l.width <= MAX_ROW) {
+      if (row && row.w + gap + it.l.width <= MAX_ROW) {
         row.items.push(it);
-        row.w += GAP + it.l.width;
-        row.h = Math.max(row.h, it.l.height);
+        row.w += gap + it.l.width;
+        row.h = Math.max(row.h, it.l.height + it.below);
       } else {
-        rows.push({ items: [it], w: it.l.width, h: it.l.height });
+        rows.push({ items: [it], w: it.l.width, h: it.l.height + it.below });
       }
     }
     const totalW = Math.max(0, ...rows.map((r) => r.w));
-    const totalH = rows.reduce((s, r) => s + r.h, 0) + GAP * Math.max(0, rows.length - 1);
+    const totalH = rows.reduce((s, r) => s + r.h, 0) + gap * Math.max(0, rows.length - 1);
     const rects = new Map<string, Rect>();
     const slots = new Map<number, Slot>();
     let y = -totalH / 2;
     for (const row of rows) {
       let x = -row.w / 2;
-      for (const { b, l } of row.items) {
+      for (const { b, l, below } of row.items) {
         const cx = x + l.width / 2;
-        const cy = y + row.h / 2;
+        const cy = y + (row.h - below) / 2;
         rects.set(b.key, { x: cx, y: cy, w: l.width, h: l.height });
-        b.globs.forEach((g, i) => slots.set(g, { x: cx + l.slots[i].x, y: cy + l.slots[i].y }));
-        x += l.width + GAP;
+        // O giro da fatia vai junto: sem ele as fatias de uma pizza se empilham.
+        b.globs.forEach((g, i) => slots.set(g, { x: cx + l.slots[i].x, y: cy + l.slots[i].y, r: l.slots[i].r }));
+        x += l.width + gap;
       }
-      y += row.h + GAP;
+      y += row.h + gap;
     }
     return {
       width: Math.max(MIN_SIDE, totalW + 2 * PAD),
@@ -733,7 +803,9 @@ export class Reaction {
 
   private relayout(at: number, dur: number, collapse: boolean) {
     const lay = collapse ? this.collapsed() : this.arrange();
-    const ease = collapse ? "elastic.out(1, 0.75)" : "back.out(1.4)";
+    const ease = collapse ? (this.slow ? "power2.inOut" : "elastic.out(1, 0.75)") : this.slow ? "power2.inOut" : "back.out(1.4)";
+    const { width, height } = lay;
+    this.tl.call(() => this.onSize?.(width, height), [], at);
     this.tl.to(this.box, { w: lay.width, h: lay.height, duration: dur, ease: "back.out(1.2)", onUpdate: this.drawBody }, at);
     if (collapse) {
       this.tl.call(() => {
@@ -764,6 +836,16 @@ export class Reaction {
       }
       const a = this.dimmed.has(b.key) ? 0.35 : 1;
       this.tl.to(f.r, { ...rect, a, duration: dur, ease: "back.out(1.2)", onUpdate: f.draw }, at);
+      // O rótulo da filha acompanha a moldura.
+      const p = this.pills.get(b.key)?.pill;
+      if (p) this.tl.to(p.c, { x: rect.x, y: rect.y + rect.h / 2 + 8 + p.h / 2, duration: dur, ease: "power2.inOut" }, at);
+    }
+    // O sinal fica entre as duas primeiras filhas.
+    const pair = framed.filter((b) => this.pills.has(b.key)).map((b) => lay.rects.get(b.key)!);
+    if (this.slow && !this.faded && pair.length >= 2) {
+      const [l, r] = pair;
+      const x = (l.x + l.w / 2 + r.x - r.w / 2) / 2;
+      this.tl.to(this.op, { x, y: (l.y + r.y) / 2, duration: dur, ease: "power2.inOut" }, at);
     }
 
     // Muitos glóbulos: cada agrupamento anda junto, como um bloco.
@@ -806,5 +888,69 @@ export class Reaction {
     }
     this.body.stroke({ width: 2, color: theme.cellStroke });
     this.label.c.position.set(0, h / 2 + 8 + this.label.h / 2);
+    this.caption?.c.position.set(0, -h / 2 - 12 - this.caption.h / 2);
   };
+
+  /** Os rótulos das filhas, o sinal e a legenda somem (uma vez só). */
+  private fadeLabels(t: number) {
+    if (this.faded) return;
+    this.faded = true;
+    const all = this.caption ? [...this.fading, this.caption.c] : this.fading;
+    this.tl.to(all, { alpha: 0, duration: this.d * 0.5 }, t);
+  }
+
+  /**
+   * Lupa em ritmo de aula (ESPEC-v3 §6): a legenda explica o denominador comum; linhas de corte
+   * crescem sobre cada item; pausa; as fatias se separam e o rótulo da filha mostra o mesmo valor
+   * em peças novas (`4/3 = 8/6`). Devolve quando a rearrumação pode começar, relativo a `t`.
+   */
+  private slowRefine(step: RefineStep, t: number): number {
+    let at = t;
+    if (step.caption) {
+      this.caption ??= pill(step.caption, this.resolution, 18);
+      this.caption.set(step.caption);
+      this.caption.c.alpha = 0;
+      this.container.addChild(this.caption.c);
+      this.drawBody();
+      this.tl.to(this.caption.c, { alpha: 1, duration: 0.6 }, at);
+      at += SLOW.caption;
+    }
+    const lines: Graphics[] = [];
+    let cutEnd = 0;
+    const slice = (2 * Math.PI) / step.parts;
+    step.globs.forEach((id) => {
+      const from = this.pos.get(id) ?? { x: 0, y: 0 };
+      const p = this.parts.get(id) ?? 1;
+      const k = step.parts / p;
+      const start = (from.r ?? 0) - Math.PI / 2;
+      // O ponto inteiro ganha todos os cortes; a fatia, só os de dentro (as bordas já existem).
+      const cuts = Array.from({ length: p === 1 ? k : k - 1 }, (_, i) => (p === 1 ? i : i + 1));
+      const gap = Math.min(0.2, 1.4 / cuts.length);
+      cuts.forEach((j, n) => {
+        const a = start + j * slice;
+        const g = new Graphics()
+          .moveTo(0, 0)
+          .lineTo(Math.cos(a) * (PIE_R + 3), Math.sin(a) * (PIE_R + 3))
+          .stroke({ width: 2, color: theme.text, cap: "round" });
+        g.position.set(from.x, from.y);
+        g.scale.set(0);
+        this.globLayer.addChild(g);
+        this.tl.to(g.scale, { x: 1, y: 1, duration: SLOW.cut, ease: "power1.out" }, at + n * gap);
+        lines.push(g);
+        cutEnd = Math.max(cutEnd, n * gap + SLOW.cut);
+      });
+    });
+    const swap = at + cutEnd + SLOW.hold;
+    step.globs.forEach((g, k) => this.refine(g, step.created[k], step.parts, swap));
+    this.tl.to(lines, { alpha: 0, duration: 0.4 }, swap + 0.1);
+    const key = step.created[0]?.[0] !== undefined ? this.binOf(step.created[0][0]) : undefined;
+    const child = key ? this.pills.get(key) : undefined;
+    if (child && step.label) {
+      const { pill: p, text } = child;
+      const label = step.label;
+      this.tl.call(() => p.set(`${text} = ${label}`), [], swap);
+      this.tl.to(p.c.scale, { x: 1.2, y: 1.2, duration: 0.3, yoyo: true, repeat: 1 }, swap);
+    }
+    return swap - t + this.d * 0.6 + 0.4;
+  }
 }

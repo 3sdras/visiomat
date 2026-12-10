@@ -219,6 +219,7 @@ impl Sim {
                 globs,
                 created,
                 parts,
+                ..
             } => {
                 if globs.len() != created.len() {
                     return Err("Refine com itens e peças de tamanhos diferentes".into());

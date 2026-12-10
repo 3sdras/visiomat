@@ -94,7 +94,15 @@ export type Step =
   | { type: "setAside"; globs: number[] }
   | { type: "pack"; globs: number[]; by: number }
   | { type: "unpack"; boxes: [number, number[]][]; flip: boolean }
-  | { type: "refine"; globs: number[]; created: number[][]; parts: number }
+  | {
+      type: "refine";
+      globs: number[];
+      created: number[][];
+      parts: number;
+      /** Soma: o texto da célula repartida (`8/6`) e, na primeira lupa, a legenda (ESPEC-v3 §6). */
+      label?: string;
+      caption?: string;
+    }
   | { type: "coarsen"; groups: [number[], number][] }
   | { type: "collapse"; mother: number; result: number[] }
   | { type: "spawn"; cell: number };

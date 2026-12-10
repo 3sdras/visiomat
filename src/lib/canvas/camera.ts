@@ -73,9 +73,9 @@ export class Camera {
   }
 
   /** Leva o ponto (wx, wy) do mundo ao centro da vista. */
-  centerOn(wx: number, wy: number, scale = this.scale, animate = true) {
+  centerOn(wx: number, wy: number, scale = this.scale, animate = true, duration = 0.45) {
     const { width, height } = this.screen();
-    this.goTo({ x: width / 2 - wx * scale, y: height / 2 - wy * scale, s: scale }, animate);
+    this.goTo({ x: width / 2 - wx * scale, y: height / 2 - wy * scale, s: scale }, animate, duration);
   }
 
   /** Posição e escala atuais, para voltar a elas com `goTo`. */
@@ -83,7 +83,7 @@ export class Camera {
     return { x: this.world.x, y: this.world.y, s: this.scale };
   }
 
-  goTo(to: View, animate = true) {
+  goTo(to: View, animate = true, duration = 0.45) {
     this.stop();
     this.target = to.s;
     if (!animate) {
@@ -95,7 +95,7 @@ export class Camera {
     const p = { x: this.world.x, y: this.world.y, s: this.scale };
     this.tween = gsap.to(p, {
       ...to,
-      duration: 0.45,
+      duration,
       ease: "power3.inOut",
       onUpdate: () => {
         this.world.position.set(p.x, p.y);
@@ -105,8 +105,8 @@ export class Camera {
     });
   }
 
-  reset(animate = true) {
-    this.centerOn(0, 0, 1, animate);
+  reset(animate = true, scale = 1) {
+    this.centerOn(0, 0, scale, animate);
   }
 
   private settle() {

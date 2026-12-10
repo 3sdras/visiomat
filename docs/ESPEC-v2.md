@@ -243,7 +243,7 @@ Step::Unpack { boxes: Vec<(GlobId, Vec<GlobId>)>, flip: bool }  // cada caixa ab
 ## 10. Frações (M14–M15)
 ### 10.1 M14 — peças, lupa, Juntar, soma e subtração
 - **Peças**: o ponto continua valendo 1. Cada glóbulo guarda o próprio tamanho, `parts` (1 = ponto inteiro; d = peça
-  de 1/d, d ≤ 12), então uma célula pode misturar tamanhos (`3½` no M15). O valor da célula é a soma, em `Q`; o texto
+  de 1/d, d ≤ 12; desde o M17, até 24 nas contas: ESPEC-v3 §6), então uma célula pode misturar tamanhos (`3½` no M15). O valor da célula é a soma, em `Q`; o texto
   vem do Rust (`5/6`). Nos outros módulos `parts` é sempre 1.
 - **Criar**: no módulo, o seletor "Peça" (inteiro, ½, ⅓ … 1/12) define o tamanho: com ⅓ escolhido, a tecla 2 cria
   ⅔ (duas peças de um terço). O rótulo mostra o que foi criado: `2/4` não vira `1/2`.

@@ -51,3 +51,12 @@
 3. `5 ÷ ( 3 − 3 )`: erro vermelho ao fechar o `)`, cena inalterada.
 4. Em Inteiros, `3 x² =` dá `3² = 9`; `± 2 =` e depois `x³ =` dão `(−(2))³ = −8`.
 5. Apagar tudo e `⌘Z` trazem a cena de volta; `⇧⌘Z` refaz.
+
+- [x] **M17 — Frações em ritmo de aula:** câmera de perto, peças até 1/24, denominador comum com legenda, cortes e
+  rótulos `4/3 = 8/6`, montagem do resultado peça a peça (ESPEC-v3 §6).
+
+## Critérios de aceite (M17)
+1. `4/3 − 1/2 =`: legenda "terços e meios não se juntam: tudo vira sextos"; cortes; `4/3 = 8/6` e `1/2 = 3/6`; três
+   pares se anulam um a um; `5/6` numa pizza.
+2. `1/8 + 1/6 = 7/24`, com as fatias de 1/24 visíveis; `1/5 + 1/7` dá "o denominador comum passa de 24".
+3. Durante a reação as fatias formam pizzas (não se empilham), e a conta ocupa a maior parte da vista.

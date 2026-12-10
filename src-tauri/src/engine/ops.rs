@@ -13,8 +13,8 @@ pub const MAX_ABS_VALUE: u64 = 999;
 pub const MAX_ITEMS: u64 = 999;
 pub const MAX_DEGREE: Degree = 9;
 pub const MAX_BOXES: u64 = 99;
-/// Menor peça: 1/12 (ESPEC-v2 §10).
-pub const MAX_PARTS: u8 = 12;
+/// Menor peça: 1/24 (ESPEC-v3 §6; o seletor cria até 1/12, as contas chegam a 1/24).
+pub const MAX_PARTS: u8 = 24;
 
 pub const ERR_TOO_BIG: &str = "valor grande demais para visualizar";
 pub const ERR_DIV_ZERO: &str = "não existe divisão por zero";
@@ -30,7 +30,7 @@ pub const ERR_EXP_RANGE: &str = "v2: expoente de 1 a 9";
 pub const ERR_EXP_NUMBER: &str = "o expoente tem que ser um número";
 pub const ERR_SUBST_NUMBER: &str = "x só pode valer um número";
 pub const ERR_NO_BOX: &str = "não há caixa para abrir";
-pub const ERR_TOO_SMALL: &str = "o pedaço ficaria menor que 1/12";
+pub const ERR_TOO_SMALL: &str = "o pedaço ficaria menor que 1/24";
 
 /// Módulo da cena (ESPEC-v2 §2): decide quais operações valem.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -286,13 +286,16 @@ pub fn refine(script: &mut Script, globs: &[Glob], parts: u8, next_glob: &mut u6
             globs: refined,
             created,
             parts,
+            label: None,
+            caption: None,
         }]);
     }
     out
 }
 
 /// `+` e `−` (soma com o oposto). Com peças, as duas células são antes repartidas no MMC dos
-/// tamanhos, uma fase por célula (ESPEC-v2 §10); `assemble` garantiu MMC ≤ 12.
+/// tamanhos, uma fase por célula (ESPEC-v2 §10); `assemble` garantiu MMC ≤ 24. Cada fase leva o
+/// texto da célula repartida (`4/3` em sextos: `8/6`, ESPEC-v3 §6).
 pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool, next_glob: &mut u64) -> Built {
     let mut script = vec![vec![Step::Wrap {
         mother,
@@ -300,7 +303,10 @@ pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool, next_glob:
     }]];
     let parts = common_parts(a.globs.iter().chain(&b.globs)) as u8;
     let a_items = refine(&mut script, &a.globs, parts, next_glob);
+    label_refine(&mut script, &a_items, parts);
     let mut moved = refine(&mut script, &b.globs, parts, next_glob);
+    label_refine(&mut script, &moved, parts);
+    caption_refine(&mut script, a, b, parts);
     if subtract && !moved.is_empty() {
         script.push(vec![Step::Flip { globs: ids(&moved) }]);
         flip_all(&mut moved);
@@ -322,6 +328,60 @@ pub fn script_add(mother: CellId, a: &Cell, b: &Cell, subtract: bool, next_glob:
         result,
         remainder: vec![],
     }
+}
+
+/// Nome das peças de 1/`parts`, no plural.
+pub fn piece_name(parts: u8) -> String {
+    match parts {
+        1 => "inteiros".into(),
+        2 => "meios".into(),
+        3 => "terços".into(),
+        4 => "quartos".into(),
+        5 => "quintos".into(),
+        6 => "sextos".into(),
+        7 => "sétimos".into(),
+        8 => "oitavos".into(),
+        9 => "nonos".into(),
+        10 => "décimos".into(),
+        p => format!("{p} avos"),
+    }
+}
+
+/// Texto da célula recém-repartida, todas as peças de 1/`parts`: `8/6`, `−3/6`. Só se a última
+/// fase for a lupa dela.
+fn label_refine(script: &mut Script, items: &[Glob], parts: u8) {
+    if let Some([Step::Refine { label, .. }]) = script.last_mut().map(Vec::as_mut_slice)
+        && label.is_none()
+    {
+        let n = items.iter().map(|g| if g.sign == Sign::Neg { -1i64 } else { 1 }).sum::<i64>();
+        let sign = if n < 0 { "−" } else { "" };
+        *label = Some(format!("{sign}{}/{parts}", n.abs()));
+    }
+}
+
+/// Legenda da primeira lupa de uma soma (ESPEC-v3 §6): `terços e meios não se juntam: tudo vira
+/// sextos`. Os tamanhos na ordem em que aparecem, A antes de B.
+fn caption_refine(script: &mut Script, a: &Cell, b: &Cell, parts: u8) {
+    let mut sizes: Vec<u8> = Vec::new();
+    for g in a.globs.iter().chain(&b.globs) {
+        if !sizes.contains(&g.parts) {
+            sizes.push(g.parts);
+        }
+    }
+    let first = script.iter_mut().flatten().find_map(|st| match st {
+        Step::Refine { caption, .. } => Some(caption),
+        _ => None,
+    });
+    let (Some(caption), Some((last, rest))) = (first, sizes.split_last()) else {
+        return;
+    };
+    let names: Vec<String> = rest.iter().map(|&p| piece_name(p)).collect();
+    let list = if names.is_empty() {
+        piece_name(*last)
+    } else {
+        format!("{} e {}", names.join(", "), piece_name(*last))
+    };
+    *caption = Some(format!("{list} não se juntam: tudo vira {}", piece_name(parts)));
 }
 
 /// Oposto.
@@ -361,7 +421,7 @@ fn distribute(
     let mut copies: Vec<(Glob, Vec<Glob>)> = Vec::new();
     if !items.is_empty() {
         for trigger in by {
-            // Gatilho de 1/p: cópias p vezes menores (ESPEC-v2 §10.2); `assemble` garantiu ≤ 1/12.
+            // Gatilho de 1/p: cópias p vezes menores (ESPEC-v2 §10.2); `assemble` garantiu ≤ 1/24.
             let created: Vec<Glob> = items
                 .iter()
                 .map(|g| Glob {

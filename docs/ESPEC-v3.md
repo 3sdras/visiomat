@@ -1,6 +1,6 @@
-# Especificação — Visiomat v3 (M16)
+# Especificação — Visiomat v3 (M16–M17)
 
-Complementa `ESPEC.md` (v1) e `ESPEC-v2.md`. O que não aparece aqui continua como lá. Marcos: `ROTEIRO.md`, M16.
+Complementa `ESPEC.md` (v1) e `ESPEC-v2.md`. O que não aparece aqui continua como lá. Marcos: `ROTEIRO.md`, M16–M17.
 
 ## 1. O que muda
 Parênteses aninhados animados só no `=`, botões ao quadrado e ao cubo, e um histórico com Apagar tudo, Desfazer e
@@ -48,3 +48,22 @@ Refazer. Isso tira da lista "depois da v2" (ESPEC-v2 §12) a mãe montada como o
 ## 5. Comandos novos
 `group(mother)`, `assemble_power(a, n)`, `undo`, `redo`, `clear`. `SceneDto` ganha `canUndo` e `canRedo`;
 `EvalDto` ganha `stages` (a cena antes de cada nível, quando os níveis tocam um depois do outro).
+
+## 6. Frações em ritmo de aula (M17)
+Quem não sabe o que é denominador comum precisa ver que as quantidades só mudam de "língua". Só no módulo Frações;
+os outros módulos não mudam.
+- **Tamanho**: a câmera começa em 2× (também no Centralizar) e enquadra a conta montada e a reação em ~75% da vista
+  (até 3×); só se mexe quando a conta fica pequena (< 55%), grande demais (> 92%) ou sai da vista.
+- **Limite 1/24**: denominador comum, multiplicação e divisão chegam a peças de 1/24 (`1/8 + 1/6 = 7/24`,
+  `½ × 1/12`). O seletor continua de 1 a 12. Erros: "o denominador comum passa de 24", "o pedaço ficaria menor que
+  1/24". Fatias finas têm contorno fino.
+- **Denominador comum** (soma e subtração): a primeira lupa traz uma legenda do Rust acima da conta ("terços e
+  meios não se juntam: tudo vira sextos"). Cada célula, na sua vez: linhas de corte crescem do centro para a borda
+  de cada item (o inteiro ganha todos os cortes, a fatia só os de dentro), pausa, as fatias se separam e encaixam
+  nas pizzas, e o rótulo da filha mostra o mesmo valor em peças novas: `4/3 = 8/6` (texto do Rust, no passo
+  `Refine.label`). A lupa sozinha também mostra os cortes.
+- **Montagem**: os rótulos das filhas e o sinal da operação ficam à vista até a junção; na subtração o sinal pulsa
+  e as peças viram vermelhas uma a uma; na junção cada peça vai para o seu lugar, uma de cada vez; os pares azul e
+  vermelho se anulam um de cada vez; o resultado assenta devagar.
+- Em 1×, `4/3 − 1/2` leva uns 18 s; os botões de velocidade e o Passo a passo valem como antes.
+- `Step::Refine` ganha `label` e `caption` (opcionais, só na soma); o simulador os ignora.

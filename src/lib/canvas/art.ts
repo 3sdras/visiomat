@@ -239,7 +239,8 @@ function slice(sign: Sign, parts: number) {
     .arc(0, 0, PIE_R, a0, a1)
     .closePath()
     .fill(color(sign))
-    .stroke({ width: 1.5, color: theme.cellFill, alignment: 1 });
+    // Fatias finas (até 1/24, ESPEC-v3 §6): contorno fino, senão ele come a fatia.
+    .stroke({ width: parts > 12 ? 0.6 : 1.5, color: theme.cellFill, alignment: 1 });
 }
 
 /**
