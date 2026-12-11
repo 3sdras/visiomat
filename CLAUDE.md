@@ -1,7 +1,7 @@
 # Visiomat
 
 App desktop (macOS/Linux/Windows) que mostra aritmética como células com glóbulos animados.
-Especificação: `docs/ESPEC.md` (v1), `docs/ESPEC-v2.md` (o que muda na v2), `docs/ESPEC-v3.md` (M16–M17), `docs/ESPEC-v4.md` (M18–M19, modo Por quê?) e `docs/ESPEC-v5.md` (M20, Cores). Marcos: `docs/ROTEIRO.md`. Trabalhe só no marco indicado.
+Especificação: `docs/ESPEC.md` (v1), `docs/ESPEC-v2.md` (o que muda na v2), `docs/ESPEC-v3.md` (M16–M17), `docs/ESPEC-v4.md` (M18–M19, modo Por quê?) e `docs/ESPEC-v5.md` (M20 Cores, M21 Estilo). Marcos: `docs/ROTEIRO.md`. Trabalhe só no marco indicado.
 
 ## Stack
 - Tauri 2 + Rust (`src-tauri/`): estado canônico, álgebra, geração de roteiros.

@@ -1,8 +1,8 @@
 import { Container, Graphics, Text } from "pixi.js";
 import type { CellDto, Known } from "../types";
 import { Item, type GlobArt } from "./art";
-import { dashedRoundRect } from "./dash";
 import { BOX, cellLayout, kindOf, motherLayout, type Slot } from "./layout";
+import { breath, cellBody } from "./style";
 import { theme } from "./theme";
 
 export type Highlight = "none" | "picked" | "candidate";
@@ -255,6 +255,12 @@ export class CellView {
     this.childViews.clear();
   }
 
+  /** Membrana viva (Microscópio): só o corpo pulsa, os glóbulos ficam; filhos com fase própria. */
+  breathe(t: number, phase: number) {
+    this.body.scale.set(breath(t, phase));
+    for (const [id, v] of this.childViews) v.breathe(t, phase + id * 1.7);
+  }
+
   private draw() {
     const { width: w, height: h } = this;
     const stroke = {
@@ -262,12 +268,7 @@ export class CellView {
       picked: { width: 3, color: theme.selected },
       candidate: { width: 3, color: theme.candidate },
     }[this.highlight];
-    this.body.clear().roundRect(-w / 2, -h / 2, w, h, 16).fill(theme.cellFill);
-    if (this.dashed) {
-      this.body.beginPath();
-      dashedRoundRect(this.body, -w / 2, -h / 2, w, h, 16);
-    }
-    this.body.stroke(stroke);
+    cellBody(this.body.clear(), 0, 0, w, h, 16, stroke, this.dashed);
 
     const lw = this.label.width + 20;
     const lh = this.label.height + 8;

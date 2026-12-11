@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { app } from "$lib/state.svelte";
   import { palettes } from "$lib/palettes.svelte";
+  import { styles } from "$lib/styles.svelte";
   import type { SceneView } from "$lib/canvas/view";
   import type { Isolation } from "$lib/isolation";
   import Trail from "./Trail.svelte";
@@ -23,9 +24,10 @@
   $effect(() => view.setTool(app.tool));
   $effect(() => view.setSpeed(app.speed));
   $effect(() => view.setStepping(app.stepping));
-  // Cores novas (ESPEC-v5): a cena redesenha sem mudar nada.
+  // Cores ou estilo novos (ESPEC-v5): a cena redesenha sem mudar nada.
   $effect(() => {
     void palettes.version;
+    void styles.id;
     view.repaint();
   });
 </script>

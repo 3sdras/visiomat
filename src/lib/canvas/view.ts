@@ -6,6 +6,7 @@ import { Camera, MIN_SCALE, type View } from "./camera";
 import { GlobArt, detailAt } from "./art";
 import { CellView, type Highlight } from "./cellView";
 import { EquationView } from "./equationView";
+import { Backdrop, calm, microscope } from "./style";
 import { BOX, LABEL_SPACE, cellLayout, dots, kindOf, setBigDots } from "./layout";
 import { Reaction, type RestTarget } from "./reaction";
 import { theme } from "./theme";
@@ -66,6 +67,8 @@ export class SceneView {
   private boxPx = BOX;
   /** Itens de nível superior: células e balanças. */
   private views = new Map<number, CellView | EquationView>();
+  /** Fundo do estilo, fixo na tela, atrás da cena (ESPEC-v5 §5). */
+  private backdrop = new Backdrop();
   private cells: CellDto[] = [];
   private equations: EquationDto[] = [];
   /** Módulo da cena: decide a letra das caixas e o tamanho dos pontos. */
@@ -116,11 +119,15 @@ export class SceneView {
     }
     this.app = app;
     host.appendChild(app.canvas);
-    this.resizer = new ResizeObserver(() => app.resize());
+    this.resizer = new ResizeObserver(() => {
+      app.resize();
+      this.backdrop.resize(app.screen.width, app.screen.height);
+    });
     this.resizer.observe(host);
     this.art = new GlobArt(app.renderer);
     this.art.letter = this.module === "mystery" ? "?" : "x";
-    app.stage.addChild(this.world);
+    app.stage.addChild(this.backdrop.container, this.world);
+    this.backdrop.draw(app.screen.width, app.screen.height);
     app.stage.eventMode = "static";
     app.stage.hitArea = app.screen;
     app.stage.on("pointerdown", (e) => this.onBackgroundDown(e));
@@ -310,6 +317,7 @@ export class SceneView {
   repaint() {
     if (!this.app || !this.art) return;
     this.app.renderer.background.color = theme.background;
+    this.backdrop.draw(this.app.screen.width, this.app.screen.height);
     if (this.frozen) {
       this.repaintPending = true;
       return;
@@ -666,12 +674,21 @@ export class SceneView {
   }
 
   private onTick = () => {
+    this.breathe();
     const px = BOX * (this.camera?.scale ?? 1);
     if (px === this.boxPx) return;
     this.boxPx = px;
     for (const v of this.views.values()) v.setBoxSize(px);
     this.iso?.view.setBoxSize(px);
   };
+
+  /** Microscópio: as células paradas respiram (nunca durante a reação nem com movimento reduzido). */
+  private breathe() {
+    if (!microscope() || this.frozen || calm()) return;
+    const t = performance.now() / 1000;
+    for (const [id, v] of this.views) v.breathe(t, id * 1.7);
+    this.iso?.view.breathe(t, this.iso.anchor * 1.7);
+  }
 
   private onScale() {
     const r = this.textResolution();

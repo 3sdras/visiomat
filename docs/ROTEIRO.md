@@ -99,3 +99,15 @@
 4. Positivo e negativo parecidos dão aviso no editor.
 5. Inteiros, Álgebra (caixas abertas e fechadas), Mistério, Frações (pizzas) e Por quê? (tons e números das
    aulas) ficam legíveis nas quatro prontas; trocar durante a reação do `=` muda o fundo na hora e o resto no fim.
+
+- [x] **M21 — Estilo:** Clássico e Microscópio (membrana dupla que respira, organelas, vesículas, fundo de
+  microscópio), botão Estilo ao lado de Cores, lembrado entre sessões (ESPEC-v5 §5).
+
+## Critérios de aceite (M21)
+1. Estilo → Microscópio: células, glóbulos, pizzas e caixas mudam na hora, sem mexer em posições, seleção ou
+   câmera; Clássico volta ao desenho de antes; o app reaberto lembra a escolha.
+2. Inteiros `3 − 6`, Álgebra `x³ [x = 2]` (as vesículas abrem em cascata até 8), Frações `1/2 + 1/3` e a balança
+   do Mistério com o `?` animam e terminam como no Clássico.
+3. As células paradas respiram; os glóbulos não se mexem; durante a reação, nada respira.
+4. Microscópio com as quatro paletas: positivo e negativo distintos; o fundo não esconde nada.
+

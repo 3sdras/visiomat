@@ -2,12 +2,15 @@
   import type { Assembly } from "$lib/assembly";
   import { app, type Speed } from "$lib/state.svelte";
   import Colors from "./Colors.svelte";
+  import Style from "./Style.svelte";
 
   let { assembly }: { assembly: Assembly } = $props();
 
   const status = $derived(app.status);
   /** Painel de cores aberto (ESPEC-v5 §4). */
   let colorsOpen = $state(false);
+  /** Painel de estilo aberto (ESPEC-v5 §5); um painel por vez. */
+  let styleOpen = $state(false);
 
   const speeds: { speed: Speed; label: string; title: string }[] = [
     { speed: 1, label: "1×", title: "Normal" },
@@ -43,13 +46,29 @@
   {/if}
   <button
     class="colorsButton"
+    class:active={styleOpen}
+    aria-pressed={styleOpen}
+    title="Estilo dos objetos: Clássico ou Microscópio"
+    onclick={() => {
+      styleOpen = !styleOpen;
+      colorsOpen = false;
+    }}>Estilo</button
+  >
+  <button
+    class="colorsButton next"
     class:active={colorsOpen}
     aria-pressed={colorsOpen}
     title="Cores da tela: paletas prontas e as suas"
-    onclick={() => (colorsOpen = !colorsOpen)}>Cores</button
+    onclick={() => {
+      colorsOpen = !colorsOpen;
+      styleOpen = false;
+    }}>Cores</button
   >
   {#if colorsOpen}
     <Colors onclose={() => (colorsOpen = false)} />
+  {/if}
+  {#if styleOpen}
+    <Style onclose={() => (styleOpen = false)} />
   {/if}
 </footer>
 
@@ -114,7 +133,8 @@
     border-color: var(--line);
     color: var(--text);
   }
-  .speed ~ .colorsButton {
+  .speed ~ .colorsButton,
+  .colorsButton.next {
     margin-left: 6px;
   }
   .colorsButton.active {

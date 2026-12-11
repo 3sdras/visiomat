@@ -81,6 +81,12 @@ export class EquationView {
   }
 
   /** Vista do lado `id`, se for um dos dois. */
+  /** Membrana viva (Microscópio): os dois lados respiram com fases próprias. */
+  breathe(t: number, phase: number) {
+    this.left.breathe(t, phase);
+    this.right.breathe(t, phase + 2.3);
+  }
+
   side(id: number) {
     if (id === this.ids[0]) return this.left;
     if (id === this.ids[1]) return this.right;

@@ -5,6 +5,7 @@
 import { Container, Graphics, Rectangle, Sprite, Text, type Renderer, type Texture } from "pixi.js";
 import type { Known, Sign } from "../types";
 import { BOX, PIE_R, dotRadius } from "./layout";
+import { microscope, mix } from "./style";
 import { theme } from "./theme";
 
 export type Detail = "block" | "closed" | "open";
@@ -223,6 +224,7 @@ function label(text: string, size: number, fill: number, italic = false) {
 }
 
 function dot(sign: Sign, r: number) {
+  if (microscope()) return organelle(sign, r);
   return new Graphics()
     .circle(0, 0, r)
     .fill(color(sign))
@@ -234,11 +236,23 @@ function dot(sign: Sign, r: number) {
 function slice(sign: Sign, parts: number) {
   const a0 = -Math.PI / 2;
   const a1 = a0 + (2 * Math.PI) / parts;
-  return new Graphics()
-    .moveTo(0, 0)
-    .arc(0, 0, PIE_R, a0, a1)
-    .closePath()
-    .fill(color(sign))
+  const g = new Graphics().moveTo(0, 0).arc(0, 0, PIE_R, a0, a1).closePath().fill(color(sign));
+  if (microscope()) {
+    // Gomo de organela: citoplasma mais escuro por dentro e a borda de fora clara.
+    g.beginPath()
+      .moveTo(0, 0)
+      .arc(0, 0, PIE_R * 0.62, a0, a1)
+      .closePath()
+      .fill({ color: mix(color(sign), 0x000000, 0.35), alpha: 0.45 })
+      .beginPath()
+      .arc(0, 0, PIE_R - 1.5, a0, a1)
+      .stroke({ width: parts > 12 ? 1 : 2, color: mix(color(sign), 0xffffff, 0.45) })
+      .beginPath()
+      .moveTo(0, 0)
+      .arc(0, 0, PIE_R, a0, a1)
+      .closePath();
+  }
+  return g
     // Fatias finas (até 1/24, ESPEC-v3 §6): contorno fino, senão ele come a fatia.
     .stroke({ width: parts > 12 ? 0.6 : 1.5, color: theme.cellFill, alignment: 1 });
 }
@@ -249,6 +263,7 @@ function slice(sign: Sign, parts: number) {
  * (com faixas e expoente) ou só a tampa (com o laço).
  */
 function wrapping(sign: Sign, degree: number, ghost: boolean, part: Part = "whole") {
+  if (microscope()) return vesicle(sign, degree, ghost, part);
   const h = BOX / 2;
   const k = color(sign);
   const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
@@ -307,8 +322,73 @@ function closed(sign: Sign, degree: number, part: Part, letter: string) {
 function block(sign: Sign, degree: number, letter: string) {
   const h = BOX / 2;
   const c = new Container();
-  c.addChild(new Graphics().roundRect(-h + 1, -h + 1, BOX - 2, BOX - 2, 7).fill(color(sign)));
+  const g = new Graphics().roundRect(-h + 1, -h + 1, BOX - 2, BOX - 2, microscope() ? 14 : 7).fill(color(sign));
+  if (microscope()) {
+    g.roundRect(-h + 3, -h + 3, BOX - 6, BOX - 6, 12).stroke({ width: 2, color: mix(color(sign), 0xffffff, 0.4) });
+  }
+  c.addChild(g);
   const text = degree >= 2 ? `${letter}${SUPERSCRIPT[degree]}` : letter;
   c.addChild(label(text, degree >= 2 ? 24 : 28, 0xffffff, true));
   return c;
 }
+
+/** Microscópio: organela com borda clara, núcleo escuro e brilho; o mesmo raio do ponto. */
+function organelle(sign: Sign, r: number) {
+  const k = color(sign);
+  return new Graphics()
+    .circle(0, 0, r)
+    .fill(k)
+    .circle(0, 0, r - Math.max(0.8, r * 0.09))
+    .stroke({ width: Math.max(1, r * 0.16), color: mix(k, 0xffffff, 0.45) })
+    .circle(r * 0.12, r * 0.12, r * 0.4)
+    .fill({ color: mix(k, 0x000000, 0.45), alpha: 0.8 })
+    .circle(-r * 0.36, -r * 0.36, r * 0.2)
+    .fill({ color: 0xffffff, alpha: 0.35 });
+}
+
+/**
+ * Microscópio: a caixa vira vesícula. Corpo de cantos bem redondos, uma parede a mais por grau
+ * acima de 1 (até 3) e o expoente escrito; a tampa é a calota de cima, que se rompe ao abrir.
+ * Mesmo quadro BOX × BOX, mesmas peças (corpo e tampa) da caixa do Clássico.
+ */
+function vesicle(sign: Sign, degree: number, ghost: boolean, part: Part) {
+  const h = BOX / 2;
+  const k = color(sign);
+  const rim = mix(k, 0xffffff, 0.45);
+  const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
+  const g = new Graphics();
+  const body = part !== "lid";
+  if (body) {
+    g.roundRect(-h + 1, -h + 3, BOX - 2, BOX - 4, 13)
+      .fill(fill)
+      .stroke({ width: 1.5, color: ghost ? k : rim, alpha: ghost ? 0.95 : 1 });
+    // Paredes de grau só na fechada: na aberta atrapalhariam o que tem dentro (o expoente fica).
+    for (let i = 0; i < (ghost ? 0 : Math.min(degree - 1, 3)); i++) {
+      const inset = 3 + i * 2.5;
+      g.roundRect(-h + 1 + inset, -h + 3 + inset, BOX - 2 - 2 * inset, BOX - 4 - 2 * inset, Math.max(4, 13 - inset))
+        .stroke({ width: 1, color: rim, alpha: 0.75 });
+    }
+  }
+  if (part !== "body") {
+    // Calota de cima: a parte que se rompe; uma costura clara a separa do corpo.
+    g.roundRect(-h + 1, -h + 2, BOX - 2, LID, 6)
+      .fill(ghost ? { color: k, alpha: 0.3 } : { color: mix(k, 0x000000, 0.2) })
+      .stroke({ width: 1.5, color: ghost ? k : rim, alpha: ghost ? 0.95 : 1 })
+      .moveTo(-h + 6, -h + 2 + LID)
+      .lineTo(h - 6, -h + 2 + LID)
+      .stroke({ width: 1, color: 0xffffff, alpha: ghost ? 0.4 : 0.6 });
+  }
+  const c = new Container();
+  c.addChild(g);
+  if (degree >= 2 && (ghost ? part !== "body" : body)) {
+    const e = new Text({
+      text: String(degree),
+      style: { fontFamily: theme.font, fontSize: ghost ? 10 : 12, fontWeight: "bold", fill: ghost ? k : 0xffffff },
+    });
+    e.anchor.set(1, 0);
+    e.position.set(h - 4, ghost ? -h + 2 : -h + 2 + LID);
+    c.addChild(e);
+  }
+  return c;
+}
+

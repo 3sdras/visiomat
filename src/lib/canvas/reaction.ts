@@ -8,6 +8,7 @@ import type { Detail, GlobArt } from "./art";
 import type { MotherSnapshot } from "./cellView";
 import { dashedRoundRect } from "./dash";
 import { BOX, PIE_R, cellLayout, dots, kindOf, type Slot } from "./layout";
+import { cellBody } from "./style";
 import { theme } from "./theme";
 
 const GAP = 16;
@@ -87,10 +88,11 @@ class Frame {
 
   draw = () => {
     const { x, y, w, h, a } = this.r;
-    this.g.clear().roundRect(x - w / 2, y - h / 2, w, h, 14);
+    this.g.clear();
     if (this.kind === "cell") {
-      this.g.fill(theme.cellFill).stroke({ width: 2, color: theme.cellStroke });
+      cellBody(this.g, x, y, w, h, 14, { width: 2, color: theme.cellStroke }, false);
     } else {
+      this.g.roundRect(x - w / 2, y - h / 2, w, h, 14);
       this.g.fill({ color: theme.cellFill, alpha: 0.5 }).beginPath();
       dashedRoundRect(this.g, x - w / 2, y - h / 2, w, h, 14, 6, 5);
       this.g.stroke({ width: 1.5, color: theme.groupStroke });
@@ -951,12 +953,7 @@ export class Reaction {
 
   private drawBody = () => {
     const { w, h, dashed } = this.box;
-    this.body.clear().roundRect(-w / 2, -h / 2, w, h, 16).fill(theme.cellFill);
-    if (dashed) {
-      this.body.beginPath();
-      dashedRoundRect(this.body, -w / 2, -h / 2, w, h, 16);
-    }
-    this.body.stroke({ width: 2, color: theme.cellStroke });
+    cellBody(this.body.clear(), 0, 0, w, h, 16, { width: 2, color: theme.cellStroke }, dashed);
     this.label.c.position.set(0, h / 2 + 8 + this.label.h / 2);
     this.caption?.c.position.set(0, -h / 2 - 12 - this.caption.h / 2);
   };
