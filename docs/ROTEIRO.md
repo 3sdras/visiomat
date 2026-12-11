@@ -67,8 +67,8 @@
   fração de fração e dividir por um inteiro no retângulo, dividir por uma fração em faixas (ESPEC-v4).
 
 ## Critérios de aceite (M18)
-1. `3/4 × 5/3`: 3 colunas de 4; 1 linha de 3 (3 quadradinhos); `4 × 3 = 12` numerado; 5 linhas com o quadrado de
-   baixo; `15/12` com 15 quadradinhos numerados.
+1. `3/4 × 5/3`: 3 colunas de 4; 1 linha de 3 (3 retângulos pequenos); `4 × 3 = 12` numerado; 5 linhas com o
+   quadrado de baixo; `15/12` com 15 retângulos pequenos numerados.
 2. `3/4 ÷ 2 = 3/8`, com "dividir por 2 é o mesmo que pegar 1/2".
 3. `3/4 ÷ 1/2`: quartos nas duas faixas, 1/2 cabe 1 vez e meia, `3/2` e "o mesmo que 3/4 × 2/1"; `3 ÷ 1/2 = 6`;
    `1/4 ÷ 3/4 = 1/3` ("não cabe nem uma vez").

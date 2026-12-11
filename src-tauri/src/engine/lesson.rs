@@ -399,7 +399,9 @@ fn area(a: Frac, b: Frac, divide: bool) -> Lesson {
         },
     });
 
-    let row = squares_text(n);
+    // p colunas por q linhas: só com p = q as partes são quadradinhos.
+    let piece = |k: u32| pieces_text(k, p == q);
+    let row = piece(n);
     let caption = if divide {
         format!("÷ {q}: cortamos em {q} linhas iguais e ficamos com uma: {row}.")
     } else {
@@ -415,7 +417,8 @@ fn area(a: Frac, b: Frac, divide: bool) -> Lesson {
     steps.push(LessonStep { caption, picture });
 
     let caption = format!(
-        "Quanto vale cada quadradinho? O inteiro ficou com {p} × {q} = {pq}: cada um é 1/{pq}."
+        "Quanto vale cada {}? O inteiro ficou com {p} × {q} = {pq}: cada um é 1/{pq}.",
+        if p == q { "quadradinho" } else { "retângulo pequeno" }
     );
     let whole = |c: u32, r: u32| if c < p && r < q { r * p + c + 1 } else { 0 };
     let picture = Picture {
@@ -428,12 +431,13 @@ fn area(a: Frac, b: Frac, divide: bool) -> Lesson {
     let braces = vec![brace_a, brace_b(m, if divide { one } else { b.text() })];
     if m > 1 {
         let caption = if m <= q {
-            format!("{} são {m} linhas dessas: {n} × {m} = {nm} quadradinhos.", b.text())
+            format!("{} são {m} linhas dessas: {n} × {m} = {}.", b.text(), piece(nm))
         } else {
             let more = if uy > 2 { "entram mais quadrados" } else { "entra mais um quadrado" };
             format!(
-                "{} são {m} linhas dessas; passa de um inteiro, então {more} embaixo: {n} × {m} = {nm} quadradinhos.",
-                b.text()
+                "{} são {m} linhas dessas; passa de um inteiro, então {more} embaixo: {n} × {m} = {}.",
+                b.text(),
+                piece(nm)
             )
         };
         let picture = Picture {
@@ -625,11 +629,13 @@ fn squares(
     units
 }
 
-fn squares_text(n: u32) -> String {
-    if n == 1 {
-        "1 quadradinho".into()
-    } else {
-        format!("{n} quadradinhos")
+/// `3 quadradinhos` ou, quando as partes não são quadradas, `3 retângulos pequenos`.
+fn pieces_text(n: u32, square: bool) -> String {
+    match (n == 1, square) {
+        (true, true) => "1 quadradinho".into(),
+        (false, true) => format!("{n} quadradinhos"),
+        (true, false) => "1 retângulo pequeno".into(),
+        (false, false) => format!("{n} retângulos pequenos"),
     }
 }
 
@@ -803,6 +809,19 @@ mod tests {
         assert_eq!(build(Topic::MinusTimesMinus, f(3, 2), f(2, 1)), Err(ERR_SIGNS.into()));
         assert_eq!(build(Topic::DecimalSquare, f(16, 10), f(1, 1)), Err(ERR_DECIMAL.into()));
         assert_eq!(build(Topic::DecimalSquare, f(7, 4), f(1, 1)), Err(ERR_DECIMAL.into()));
+    }
+
+    /// Partes de p colunas por q linhas só são quadradas com p = q.
+    #[test]
+    fn rectangles_are_not_called_squares() {
+        let l = build(Topic::FractionOfFraction, f(3, 4), f(5, 3)).unwrap();
+        assert!(l.steps.iter().all(|s| !s.caption.contains("quadradinho")));
+        assert!(l.steps[2].caption.starts_with("Quanto vale cada retângulo pequeno?"));
+        assert!(l.steps[1].caption.ends_with("3 retângulos pequenos."));
+        let l = build(Topic::DivideByWhole, f(3, 4), f(2, 1)).unwrap();
+        assert!(l.steps.iter().all(|s| !s.caption.contains("quadradinho")));
+        let l = build(Topic::FractionOfFraction, f(1, 2), f(1, 2)).unwrap();
+        assert!(l.steps[2].caption.starts_with("Quanto vale cada quadradinho?"));
     }
 
     #[test]

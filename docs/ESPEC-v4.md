@@ -44,14 +44,15 @@ Quadrados lado a lado para o primeiro número (mais de um inteiro: mais quadrado
 outro para o segundo.
 1. `3/4`: o inteiro cortado em 4 colunas, 3 pintadas (`a`). Chave `3/4` em cima.
 2. "1/3 de 3/4": 3 linhas, fica uma; as células pintadas dessa linha viram `both`. Chave `1/3` à esquerda.
-3. "cada quadradinho é 1/12: o inteiro tem 4 × 3 = 12" — números 1…12 no primeiro quadrado.
+3. "cada retângulo pequeno é 1/12: o inteiro tem 4 × 3 = 12" — números 1…12 no primeiro quadrado. As partes são
+   p colunas por q linhas: só com p = q a legenda diz "quadradinho"; senão, "retângulo pequeno".
 4. "5/3 são 5 linhas" (só se m > 1): `both` em m linhas; passando de um inteiro, entra o quadrado de baixo (com o
    primeiro número pintado de novo). Chave `5/3` à esquerda.
 5. "em cima, 3 × 5 = 15; embaixo, 4 × 3 = 12: 3/4 × 5/3 = 15/12" — números 1…15 nas células `both`.
 Denominador fora de 2…10: "use denominadores de 2 a 10" (no tema 3, "de 1 a 10").
 
 ### 4.2 Dividir por um inteiro (`n/p ÷ k`, p e k de 2 a 10)
-O mesmo quadrado: (1) `3/4`; (2) "÷ 2: cortamos em 2 linhas iguais e ficamos com uma"; (3) "cada quadradinho é
+O mesmo quadrado: (1) `3/4`; (2) "÷ 2: cortamos em 2 linhas iguais e ficamos com uma"; (3) "cada retângulo pequeno é
 1/8"; (4) "3/4 ÷ 2 = 3/8: dividir por 2 é o mesmo que pegar 1/2", números nas células `both`. k fora de 2…10:
 "divida por um inteiro de 2 a 10".
 
@@ -88,7 +89,7 @@ Duas faixas, uma embaixo da outra (o dividendo em cima), com tantos inteiros qua
 
 ## 7. Temas do M19
 ### 7.1 Menos com menos dá mais (`−n × (−m)`, n e m de 1 a 5)
-Faixas: cada cópia de −n é uma faixa de n quadrados, positivos (azuis) em cima, negativos (vermelhos) embaixo,
+Faixas: cada cópia de −n é uma faixa de n partes, positivos (azuis) em cima, negativos (vermelhos) embaixo,
 nas cores dos glóbulos.
 1. "Vermelho é negativo. −3 × 2 é juntar 2 vezes −3: dá −6."
 2. "E −3 × (−2)? O sinal de menos no 2 pede o contrário de juntar: tirar 2 vezes −3. Mas começamos do zero…"
