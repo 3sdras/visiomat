@@ -206,8 +206,8 @@ const M_DEFS = `
 <filter id="m-b1" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1"/></filter>
 <filter id="m-b05" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation=".5"/></filter>
 <filter id="m-grain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="2" seed="2"/><feColorMatrix values="0 0 0 0 .1  0 0 0 0 .08  0 0 0 0 .2  0 0 0 -2 1.15"/><feComposite in2="SourceGraphic" operator="in"/></filter>
-<filter id="m-stain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".007" numOctaves="4" seed="31"/><feColorMatrix values="0 0 0 0 .42  0 0 0 0 .4  0 0 0 0 .26  0 0 0 1.4 -.55"/></filter>
-<filter id="m-stain2" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="3" seed="17"/><feColorMatrix values="0 0 0 0 .38  0 0 0 0 .36  0 0 0 0 .22  0 0 0 1.1 -.48"/></filter>
+<filter id="m-stain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".007" numOctaves="4" seed="31"/><feColorMatrix values="0 0 0 0 .42  0 0 0 0 .4  0 0 0 0 .26  0 0 0 1 -.48"/></filter>
+<filter id="m-stain2" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="3" seed="17"/><feColorMatrix values="0 0 0 0 .38  0 0 0 0 .36  0 0 0 0 .22  0 0 0 .7 -.4"/></filter>
 <filter id="m-paper" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="2" seed="5"/><feColorMatrix values="0 0 0 0 .3  0 0 0 0 .29  0 0 0 0 .18  0 0 0 0 .07"/></filter>
 <filter id="m-mottle" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".0625" numOctaves="3" seed="9" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .45  0 0 0 0 .2  0 0 0 0 .4  0 0 0 -1.2 .75"/></filter>`;
 
@@ -286,31 +286,32 @@ function microBackdrop(W: number, H: number) {
   const k = (W * H) / (1240 * 1100);
   let s = `<rect width="${W}" height="${H}" fill="url(#m-field)"/><rect width="${W}" height="${H}" filter="url(#m-paper)"/>`;
   s += `<rect width="${W}" height="${H}" filter="url(#m-stain)"/><rect width="${W}" height="${H}" filter="url(#m-stain2)"/>`;
-  for (let i = 0; i < 40 * k + 4; i++) {
+  for (let i = 0; i < 18 * k + 2; i++) {
     const [x, y, rad] = [R(0, W), R(0, H), R(12, 50)];
-    s += at(x, y, `<path d="${roundBlob(rad, rad * 0.3, i + 1200)}" fill="${r() < 0.5 ? "#6f6b48" : "#9a9566"}" fill-opacity="${f(R(0.06, 0.16))}" filter="url(#m-b6)"/>`);
+    s += at(x, y, `<path d="${roundBlob(rad, rad * 0.3, i + 1200)}" fill="${r() < 0.5 ? "#6f6b48" : "#9a9566"}" fill-opacity="${f(R(0.04, 0.1))}" filter="url(#m-b6)"/>`);
   }
-  for (let i = 0; i < 60 * k + 6; i++) {
+  for (let i = 0; i < 24 * k + 3; i++) {
     const [x, y, rad] = [R(0, W), R(0, H), R(25, 65)];
-    s += at(x, y, `<path d="${roundBlob(rad, 5, i + 40)}" fill="#b2ae84" fill-opacity=".2" stroke="#8b875f" stroke-opacity=".28" stroke-width="3" filter="url(#m-b6)"/>`);
+    s += at(x, y, `<path d="${roundBlob(rad, 5, i + 40)}" fill="#b2ae84" fill-opacity=".14" stroke="#8b875f" stroke-opacity=".18" stroke-width="3" filter="url(#m-b6)"/>`);
   }
-  for (let i = 0; i < 26 * k + 3; i++) {
-    const [x, y, rad] = [R(0, W), R(0, H), R(4, 26)];
-    s += at(x, y, `<g filter="url(#m-b05)"><circle r="${f(rad)}" fill="#fbfaf0" fill-opacity=".35" stroke="#5e5b40" stroke-opacity=".42" stroke-width="3.2"/><circle r="${f(Math.max(1, rad - 2.6))}" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.2"/></g>`);
+  // Bolhas: poucas, pequenas e apagadas (claras demais roubam a atenção das células).
+  for (let i = 0; i < 6 * k + 1; i++) {
+    const [x, y, rad] = [R(0, W), R(0, H), R(3, 10)];
+    s += at(x, y, `<g filter="url(#m-b05)"><circle r="${f(rad)}" fill="#f4f2e2" fill-opacity=".12" stroke="#5e5b40" stroke-opacity=".2" stroke-width="1.6"/><circle r="${f(Math.max(1, rad - 1.4))}" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width=".8"/></g>`);
   }
-  for (let i = 0; i < 110 * k + 10; i++) {
+  for (let i = 0; i < 55 * k + 6; i++) {
     const [x, y, a, len] = [R(0, W), R(0, H), R(0, TAU), R(60, 220)];
     const [ex, ey] = [x + Math.cos(a) * len, y + Math.sin(a) * len];
-    s += `<path d="M${f(x)} ${f(y)}C${f(x + R(-60, 60))} ${f(y + R(-60, 60))} ${f(ex + R(-60, 60))} ${f(ey + R(-60, 60))} ${f(ex)} ${f(ey)}" fill="none" stroke="#7d7a58" stroke-opacity="${f(R(0.12, 0.3))}" stroke-width="${f(R(0.6, 1.6))}" ${r() < 0.5 ? 'filter="url(#m-b1)"' : ""}/>`;
+    s += `<path d="M${f(x)} ${f(y)}C${f(x + R(-60, 60))} ${f(y + R(-60, 60))} ${f(ex + R(-60, 60))} ${f(ey + R(-60, 60))} ${f(ex)} ${f(ey)}" fill="none" stroke="#7d7a58" stroke-opacity="${f(R(0.08, 0.2))}" stroke-width="${f(R(0.6, 1.6))}" ${r() < 0.5 ? 'filter="url(#m-b1)"' : ""}/>`;
   }
-  for (let i = 0; i < 90 * k + 8; i++) {
+  for (let i = 0; i < 40 * k + 4; i++) {
     const [cx, cy] = [R(0, W), R(0, H)], blur = r() < 0.5;
     for (let j = 0; j < 3 + r() * 5; j++) {
       const [len, a] = [R(7, 15), R(0, 360)];
       s += `<rect x="${f(-len / 2)}" y="-1.6" width="${f(len)}" height="3.2" rx="1.6" fill="#8e8b67" fill-opacity=".4" stroke="#6c6948" stroke-opacity=".45" stroke-width=".5" transform="translate(${f(cx + R(-18, 18))} ${f(cy + R(-18, 18))}) rotate(${f(a)})" ${blur ? 'filter="url(#m-b1)"' : ""}/>`;
     }
   }
-  for (let i = 0; i < 55 * k + 5; i++) {
+  for (let i = 0; i < 25 * k + 3; i++) {
     let [x, y, a] = [R(0, W), R(0, H), R(0, TAU)];
     for (let j = 0; j < 5 + r() * 5; j++) {
       s += `<circle cx="${f(x)}" cy="${f(y)}" r="1.6" fill="#8a8763" fill-opacity=".45" stroke="#66634a" stroke-opacity=".4" stroke-width=".4"/>`;
@@ -318,7 +319,7 @@ function microBackdrop(W: number, H: number) {
       [x, y] = [x + Math.cos(a) * 3.3, y + Math.sin(a) * 3.3];
     }
   }
-  for (let i = 0; i < 30 * k + 3; i++) {
+  for (let i = 0; i < 16 * k + 2; i++) {
     const [x, y, a, len] = [R(0, W), R(0, H), R(0, 180), R(18, 32)];
     let st = `<ellipse rx="${f(len / 2)}" ry="${f(len / 6)}" fill="#c9c59d" fill-opacity=".35" stroke="#6f6c4c" stroke-opacity=".45" stroke-width=".8"/>`;
     for (let u = -len / 2 + 3; u < len / 2 - 2; u += 2) {
@@ -327,19 +328,19 @@ function microBackdrop(W: number, H: number) {
     }
     s += `<g transform="translate(${f(x)} ${f(y)}) rotate(${f(a)})" ${r() < 0.4 ? 'filter="url(#m-b1)"' : ""}>${st}</g>`;
   }
-  for (let i = 0; i < 70 * k + 8; i++) {
+  for (let i = 0; i < 30 * k + 4; i++) {
     const [x, y, rad] = [R(0, W), R(0, H), R(5, 16)];
-    s += at(x, y, `<path d="${roundBlob(rad, rad * 0.35, i + 600)}" fill="#8f8a63" fill-opacity="${f(R(0.12, 0.3))}" filter="url(#${r() < 0.5 ? "m-b3" : "m-b1"})"/>`);
+    s += at(x, y, `<path d="${roundBlob(rad, rad * 0.35, i + 600)}" fill="#8f8a63" fill-opacity="${f(R(0.1, 0.22))}" filter="url(#${r() < 0.5 ? "m-b3" : "m-b1"})"/>`);
   }
-  for (let i = 0; i < 45 * k + 5; i++) {
+  for (let i = 0; i < 22 * k + 3; i++) {
     const [x, y, rad, a] = [R(0, W), R(0, H), R(14, 40), r()];
     const P = contour(-rad, -rad, 2 * rad, 2 * rad, rad, { amp: rad * 0.12, seed: i + 700 });
     s += at(x, y, `<path d="${smooth(stretch(P, a, a + R(0.12, 0.35)), false)}" fill="none" stroke="#6e6a4a" stroke-opacity="${f(R(0.18, 0.38))}" stroke-width="${f(R(0.8, 1.8))}" stroke-linecap="round" ${r() < 0.5 ? 'filter="url(#m-b1)"' : ""}/>`);
   }
-  for (let i = 0; i < 240 * k + 20; i++) {
+  for (let i = 0; i < 120 * k + 12; i++) {
     s += at(R(0, W), R(0, H), `<path d="${roundBlob(R(1.5, 6), 1.2, i + 900)}" fill="#7a7656" fill-opacity="${f(R(0.2, 0.45))}" ${r() < 0.5 ? 'filter="url(#m-b05)"' : ""}/>`);
   }
-  for (let i = 0; i < 1600 * k + 150; i++) {
+  for (let i = 0; i < 800 * k + 80; i++) {
     s += `<circle cx="${f(R(0, W))}" cy="${f(R(0, H))}" r="${f(R(0.3, 1.1))}" fill="#4f4c35" fill-opacity="${f(R(0.18, 0.5))}"/>`;
   }
   return s + `<rect width="${W}" height="${H}" fill="url(#m-vig)"/>`;
