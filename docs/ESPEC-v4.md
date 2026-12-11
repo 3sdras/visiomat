@@ -89,14 +89,16 @@ Duas faixas, uma embaixo da outra (o dividendo em cima), com tantos inteiros qua
 
 ## 7. Temas do M19
 ### 7.1 Menos com menos dá mais (`−n × (−m)`, n e m de 1 a 5)
-Faixas: cada cópia de −n é uma faixa de n partes, positivos (azuis) em cima, negativos (vermelhos) embaixo,
-nas cores dos glóbulos.
-1. "Vermelho é negativo. −3 × 2 é juntar 2 vezes −3: dá −6."
-2. "E −3 × (−2)? O sinal de menos no 2 pede o contrário de juntar: tirar 2 vezes −3. Mas começamos do zero…"
-   (as faixas esvaziam; chave "0").
-3. O zero como 6 pares de + e −: continua valendo 0 (chaves +6 e −6).
-4. "Agora dá para tirar 2 vezes −3" (as faixas de baixo esvaziam; chaves "tira −3").
-5. "Sobram 6 positivos: −3 × (−2) = +6. Tirar negativos é o mesmo que ganhar positivos."
+A mesma ideia da cena: ser negativo é uma propriedade de cada item (vermelho; azul é positivo) e o sinal de menos
+a inverte, como a tecla ± (`Flip`). Nada de "tirar": a subtração da cena também inverte e soma. Cada cópia de −n é
+uma faixa de n partes, numa linha.
+1. "Ser negativo é uma propriedade do número: aqui, vermelho é negativo e azul é positivo. −3 são 3 vermelhos."
+2. "O sinal de menos inverte essa propriedade, como a tecla ±: −(−3) = 3" (os vermelhos viram azuis).
+3. "−3 × 2 é juntar 2 vezes −3: dá −6" (duas faixas vermelhas; chaves −3 e −6).
+4. "Em −3 × (−2), o sinal de menos do −2 inverte as cópias: cada vermelho vira azul" (como o `Flip` das cópias
+   no × da cena).
+5. "−3 × (−2) = +6: a propriedade foi invertida duas vezes, e inverter duas vezes volta ao positivo. Menos com
+   menos dá mais."
 
 ### 7.2 0,7² fica menor (`0,k²`, de 0,1 a 1,5)
 Retângulo com o inteiro em 10 × 10.

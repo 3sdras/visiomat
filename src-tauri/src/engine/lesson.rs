@@ -159,15 +159,14 @@ pub fn build(topic: Topic, a: Frac, b: Frac) -> Result<Lesson, String> {
     }
 }
 
-/// Menos com menos (ESPEC-v4 §7.1): em cima os positivos, embaixo os negativos; cada cópia de −n é
-/// uma faixa de n. Tirar m vezes −n do zero (escrito em pares + e −) deixa n·m positivos.
+/// Menos com menos (ESPEC-v4 §7.1), como o × da cena: ser negativo é uma propriedade de cada item
+/// (vermelho) e o sinal de menos a inverte, como a tecla ±. Cada cópia de −n é uma faixa de n.
 fn signs(n: u32, m: u32) -> Lesson {
-    let nm = n * m;
-    let row = |y: u32, tone: Tone| -> Vec<Unit> {
-        (0..m)
+    let row = |copies: u32, tone: Tone| -> Vec<Unit> {
+        (0..copies)
             .map(|x| Unit {
                 x,
-                y,
+                y: 0,
                 strip: true,
                 cols: n as u8,
                 rows: 1,
@@ -176,61 +175,60 @@ fn signs(n: u32, m: u32) -> Lesson {
             })
             .collect()
     };
-    let brace = |y: u32, from: u32, to: u32, text: String| Brace {
+    let brace = |from: u32, to: u32, after: bool, text: String| Brace {
         axis: Axis::X,
-        line: y,
+        line: 0,
         from,
         to,
-        after: y == 1,
+        after,
         text,
     };
-    let copies = |text: &dyn Fn(u32) -> String| -> Vec<Brace> {
-        (0..m).map(|k| brace(1, k * n, (k + 1) * n, text(k))).collect()
+    let copies = |text: String| -> Vec<Brace> {
+        (0..m).map(|k| brace(k * n, (k + 1) * n, false, text.clone())).collect()
     };
+    let nm = n * m;
+    let reds = if n == 1 { "1 vermelho".to_string() } else { format!("{n} vermelhos") };
     let times = if m == 1 { "1 vez".to_string() } else { format!("{m} vezes") };
-    let pairs = if nm == 1 { "1 par".to_string() } else { format!("{nm} pares") };
     let title = format!("−{n} × (−{m})");
     let mut steps = Vec::new();
 
     steps.push(LessonStep {
-        caption: format!("Vermelho é negativo. −{n} × {m} é juntar {times} −{n}: dá −{nm}."),
+        caption: format!(
+            "Ser negativo é uma propriedade do número: aqui, vermelho é negativo e azul é positivo. −{n} são {reds}."
+        ),
         picture: Picture {
             units: row(1, Tone::Neg),
-            braces: copies(&|_| format!("−{n}")),
+            braces: vec![brace(0, n, false, format!("−{n}"))],
+        },
+    });
+    steps.push(LessonStep {
+        caption: format!("O sinal de menos inverte essa propriedade, como a tecla ±: −(−{n}) = {n}."),
+        picture: Picture {
+            units: row(1, Tone::Pos),
+            braces: vec![brace(0, n, false, format!("−(−{n}) = {n}"))],
+        },
+    });
+    steps.push(LessonStep {
+        caption: format!("−{n} × {m} é juntar {times} −{n}: dá −{nm}."),
+        picture: Picture {
+            units: row(m, Tone::Neg),
+            braces: [copies(format!("−{n}")), vec![brace(0, nm, true, format!("−{nm}"))]].concat(),
+        },
+    });
+    steps.push(LessonStep {
+        caption: format!("Em {title}, o sinal de menos do −{m} inverte as cópias: cada vermelho vira azul."),
+        picture: Picture {
+            units: row(m, Tone::Pos),
+            braces: copies(format!("−(−{n})")),
         },
     });
     steps.push(LessonStep {
         caption: format!(
-            "E {title}? O sinal de menos no {m} pede o contrário de juntar: tirar {times} −{n}. Mas começamos do zero, sem nada para tirar."
+            "{title} = +{nm}: a propriedade foi invertida duas vezes, e inverter duas vezes volta ao positivo. Menos com menos dá mais."
         ),
         picture: Picture {
-            units: row(1, Tone::Empty),
-            braces: vec![brace(1, 0, nm, "0".into())],
-        },
-    });
-    steps.push(LessonStep {
-        caption: format!(
-            "Um positivo (azul) e um negativo juntos valem 0. Então escrevemos o zero como {pairs}: continua valendo 0."
-        ),
-        picture: Picture {
-            units: [row(0, Tone::Pos), row(1, Tone::Neg)].concat(),
-            braces: vec![brace(0, 0, nm, format!("+{nm}")), brace(1, 0, nm, format!("−{nm}"))],
-        },
-    });
-    steps.push(LessonStep {
-        caption: format!("Agora dá para tirar {times} −{n}."),
-        picture: Picture {
-            units: [row(0, Tone::Pos), row(1, Tone::Empty)].concat(),
-            braces: [vec![brace(0, 0, nm, format!("+{nm}"))], copies(&|_| format!("tira −{n}"))].concat(),
-        },
-    });
-    steps.push(LessonStep {
-        caption: format!(
-            "Sobram {nm} positivos: {title} = +{nm}. Tirar negativos é o mesmo que ganhar positivos."
-        ),
-        picture: Picture {
-            units: row(0, Tone::Pos),
-            braces: vec![brace(0, 0, nm, format!("+{nm}"))],
+            units: row(m, Tone::Pos),
+            braces: [copies(format!("+{n}")), vec![brace(0, nm, true, format!("+{nm}"))]].concat(),
         },
     });
     Lesson { title, steps }
@@ -829,9 +827,10 @@ mod tests {
         let l = build(Topic::MinusTimesMinus, f(3, 1), f(2, 1)).unwrap();
         assert_eq!(l.title, "−3 × (−2)");
         assert_eq!(l.steps.len(), 5);
-        // O zero em pares: tantos positivos quanto negativos.
-        let pairs = &l.steps[2].picture;
-        assert_eq!((tones(pairs, Tone::Pos), tones(pairs, Tone::Neg)), (6, 6));
+        // −3; o menos inverte: 3; −3 × 2: 6 vermelhos; o menos do −2 inverte as cópias.
+        let count = |i: usize| (tones(&l.steps[i].picture, Tone::Pos), tones(&l.steps[i].picture, Tone::Neg));
+        assert_eq!((count(0), count(1), count(2), count(3)), ((0, 3), (3, 0), (0, 6), (6, 0)));
+        assert!(l.steps[1].caption.contains("−(−3) = 3"));
         let end = &last(&l).picture;
         assert_eq!((tones(end, Tone::Pos), tones(end, Tone::Neg)), (6, 0));
         assert!(last(&l).caption.contains("−3 × (−2) = +6"));
