@@ -130,3 +130,9 @@
    Clássico.
 3. Frações `3/4` e `5/7`: as peças irregulares ou de madeira formam a pizza, legíveis.
 4. A forma de cada célula não salta enquanto ela cresce ou encolhe na reação.
+
+Pendente do M23: a balança do Mistério (com o `?`) ainda não foi conferida no Microscópio nem nas Caixas.
+
+- [ ] **M24 — Lentes:** sexto módulo, jogo de classificação: criaturas feitas dos próprios glóbulos, lentes
+  Pares e Retângulos, gavetas Par × Ímpar e Primo × Composto, veredito do Rust e Álbum (ESPEC-v6, rascunho).
+- [ ] **M25 — Mais lentes:** Fileiras de k e Quadrado, eixos de múltiplos e quadrados (ESPEC-v6 §3–4).
