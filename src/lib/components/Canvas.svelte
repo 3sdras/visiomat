@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { app } from "$lib/state.svelte";
+  import { palettes } from "$lib/palettes.svelte";
   import type { SceneView } from "$lib/canvas/view";
   import type { Isolation } from "$lib/isolation";
   import Trail from "./Trail.svelte";
@@ -22,6 +23,11 @@
   $effect(() => view.setTool(app.tool));
   $effect(() => view.setSpeed(app.speed));
   $effect(() => view.setStepping(app.stepping));
+  // Cores novas (ESPEC-v5): a cena redesenha sem mudar nada.
+  $effect(() => {
+    void palettes.version;
+    view.repaint();
+  });
 </script>
 
 <div class="canvas" bind:this={host}>

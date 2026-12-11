@@ -1,6 +1,7 @@
 import { Application, Container, Graphics, Text } from "pixi.js";
 import gsap from "gsap";
 import { theme } from "./theme";
+import { contrast } from "../palette";
 import type { BraceDto, PictureDto, Tone, UnitDto } from "../types";
 
 /** Desenho do modo Por quê? (ESPEC-v4 §3): o Rust manda cada etapa inteira; aqui só se anima a diferença. */
@@ -12,18 +13,32 @@ const STRIP_ROW_GAP = 76;
 /** Margem para as chaves em volta do desenho. */
 const PAD = 80;
 const MAX_SCALE = 1.6;
-const TONE: Record<Tone, number> = {
-  empty: theme.cellFill,
-  a: 0x2c5aa0,
-  b: 0xd9a521,
-  b2: 0x9c7414,
-  both: 0x46c27a,
-  part: 0x6b5a2a,
-  pos: theme.pos,
-  neg: theme.neg,
-};
+/** Cor de cada tom na paleta à vista (ESPEC-v5). */
+function tone(t: Tone): number {
+  const map: Record<Tone, number> = {
+    empty: theme.cellFill,
+    a: theme.lessonA,
+    b: theme.lessonB,
+    b2: theme.lessonB2,
+    both: theme.lessonBoth,
+    part: theme.lessonPart,
+    pos: theme.pos,
+    neg: theme.neg,
+  };
+  return map[t];
+}
 /** Tons claros pedem número escuro. */
 const DARK = new Set<Tone>(["b", "b2", "both"]);
+const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+
+/** Número sobre o tom: texto, ou o mais escuro entre texto e fundo nos tons claros; o outro se faltar contraste. */
+function numberFill(t: Tone): number {
+  const [text, back] = [theme.text, theme.background];
+  const darker = contrast(hex(text), "#000000") < contrast(hex(back), "#000000") ? text : back;
+  const want = DARK.has(t) ? darker : text;
+  const other = want === text ? back : text;
+  return contrast(hex(want), hex(tone(t))) < 2 ? other : want;
+}
 
 interface UnitView {
   dto: UnitDto;
@@ -89,6 +104,13 @@ export class LessonView {
     this.tl?.kill();
     this.resizer?.disconnect();
     this.app?.destroy(true, { children: true });
+  }
+
+  /** Cores novas (ESPEC-v5): a etapa à vista aparece pronta, já com elas. */
+  repaint() {
+    if (!this.app) return;
+    this.app.renderer.background.color = theme.background;
+    this.show(this.picture, false);
   }
 
   /**
@@ -165,7 +187,7 @@ export class LessonView {
     const gap = changes.length > 1 ? Math.min(0.15, 2 / changes.length) : 0;
     changes.forEach(({ g, from, to }, i) => {
       const o = { k: 0 };
-      const update = () => (g.tint = mix(TONE[from], TONE[to], o.k));
+      const update = () => (g.tint = mix(tone(from), tone(to), o.k));
       tl.to(o, { k: 1, duration: 0.35, onUpdate: update }, toneAt + i * gap);
     });
     const numberAt = toneAt + (changes.length ? (changes.length - 1) * gap + 0.4 : 0);
@@ -232,9 +254,9 @@ export class LessonView {
     const { w, h } = this.rect(u);
     const [cw, ch] = [w / u.cols, h / u.rows];
     for (const g of v.cells) g.destroy();
-    v.cells = tones.map((tone, i) => {
+    v.cells = tones.map((t, i) => {
       const g = new Graphics().rect((i % u.cols) * cw, Math.floor(i / u.cols) * ch, cw, ch).fill(0xffffff);
-      g.tint = TONE[tone];
+      g.tint = tone(t);
       v.c.addChildAt(g, 0);
       return g;
     });
@@ -290,7 +312,7 @@ export class LessonView {
         fontFamily: theme.font,
         fontSize: size,
         fontWeight: "700",
-        fill: DARK.has(u.cells[i]) ? theme.background : theme.text,
+        fill: numberFill(u.cells[i]),
       },
       resolution: window.devicePixelRatio * 2,
     });

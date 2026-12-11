@@ -98,8 +98,8 @@
     margin: 0;
     height: 100%;
     overflow: hidden;
-    background: #0e1117;
-    color: #e8ecf4;
+    background: var(--bg);
+    color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     user-select: none;
   }
@@ -114,18 +114,8 @@
     inset: 0;
     display: grid;
   }
+  /* As cores (--bg, --panel, --text…) vêm da paleta à vista (ESPEC-v5): palettes.svelte.ts. */
   .app {
-    --panel: #151a24;
-    --control: #1f2635;
-    --control-hover: #2a3346;
-    --line: #2e3749;
-    --text: #e8ecf4;
-    --muted: #8d97ab;
-    --accent: #ffd54a;
-    --pos: #3d8bff;
-    --ok: #4cd07d;
-    --warning: #ffcc33;
-    --error: #ff5a66;
     display: grid;
     grid-template-columns: 150px 1fr auto;
     grid-template-rows: 1fr 32px;

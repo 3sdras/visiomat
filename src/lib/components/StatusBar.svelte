@@ -1,10 +1,13 @@
 <script lang="ts">
   import type { Assembly } from "$lib/assembly";
   import { app, type Speed } from "$lib/state.svelte";
+  import Colors from "./Colors.svelte";
 
   let { assembly }: { assembly: Assembly } = $props();
 
   const status = $derived(app.status);
+  /** Painel de cores aberto (ESPEC-v5 §4). */
+  let colorsOpen = $state(false);
 
   const speeds: { speed: Speed; label: string; title: string }[] = [
     { speed: 1, label: "1×", title: "Normal" },
@@ -37,6 +40,16 @@
       onclick={() => (app.stepping = !app.stepping)}>Passo a passo</button
     >
   </div>
+  {/if}
+  <button
+    class="colorsButton"
+    class:active={colorsOpen}
+    aria-pressed={colorsOpen}
+    title="Cores da tela: paletas prontas e as suas"
+    onclick={() => (colorsOpen = !colorsOpen)}>Cores</button
+  >
+  {#if colorsOpen}
+    <Colors onclose={() => (colorsOpen = false)} />
   {/if}
 </footer>
 
@@ -92,6 +105,19 @@
     color: var(--text);
   }
   .speed button.active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .colorsButton {
+    flex: none;
+    margin-left: auto;
+    border-color: var(--line);
+    color: var(--text);
+  }
+  .speed ~ .colorsButton {
+    margin-left: 6px;
+  }
+  .colorsButton.active {
     border-color: var(--accent);
     color: var(--accent);
   }

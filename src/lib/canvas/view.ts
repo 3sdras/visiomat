@@ -78,6 +78,8 @@ export class SceneView {
   private space = false;
   private alt = false;
   private destroyed = false;
+  /** Cores trocadas durante a reação: redesenha quando ela acabar. */
+  private repaintPending = false;
   /** O `resizeTo` do Pixi só ouve a janela; o painel recolhível muda a largura do canvas sozinho. */
   private resizer: ResizeObserver | null = null;
   /** Durante a reação a vista não segue a cena e não aceita gestos em células. */
@@ -197,7 +199,8 @@ export class SceneView {
 
   unfreeze() {
     this.frozen = false;
-    this.sync();
+    if (this.repaintPending) this.repaint();
+    else this.sync();
   }
 
   /**
@@ -278,6 +281,13 @@ export class SceneView {
     if (!this.art || !this.camera || !anchor) return;
     const at = this.world.toLocal(anchor.container.getGlobalPosition());
     this.saved ??= this.camera.save();
+    this.buildLevel(anchorId, opened, at);
+    this.camera.centerOn(at.x, at.y);
+  }
+
+  /** Desenha a célula aberta em `at` (no lugar da anterior, se houver). */
+  private buildLevel(anchorId: number, opened: OpenedDto, at: { x: number; y: number }) {
+    if (!this.art) return;
     this.clearLevel();
     const byId = new Map(opened.children.map((c) => [c.id, c]));
     const view = new CellView(this.art);
@@ -285,13 +295,38 @@ export class SceneView {
     view.setBoxSize(this.boxPx);
     view.setKnown(opened.known);
     view.update(opened.mother, true, (id) => byId.get(id));
-    view.container.position.copyFrom(at);
+    view.container.position.set(at.x, at.y);
     view.container.on("pointerdown", (e) => this.onIsoDown(e));
     this.isoLayer.addChild(view.container);
     this.world.addChild(this.isoLayer);
     this.iso = { anchor: anchorId, opened, view };
     this.applyIsolation();
-    this.camera.centerOn(at.x, at.y);
+  }
+
+  /**
+   * Cores novas (ESPEC-v5): texturas e vistas refeitas com elas; câmera e cena ficam. Durante a
+   * reação do `=` espera ela acabar; a reexecução da célula aberta para.
+   */
+  repaint() {
+    if (!this.app || !this.art) return;
+    this.app.renderer.background.color = theme.background;
+    if (this.frozen) {
+      this.repaintPending = true;
+      return;
+    }
+    this.repaintPending = false;
+    const old = this.art;
+    this.art = new GlobArt(this.app.renderer);
+    this.art.letter = old.letter;
+    for (const v of this.views.values()) {
+      gsap.killTweensOf(v.container);
+      v.destroy();
+    }
+    this.views.clear();
+    const iso = this.iso;
+    if (iso) this.buildLevel(iso.anchor, iso.opened, { x: iso.view.container.x, y: iso.view.container.y });
+    this.sync();
+    old.destroy();
   }
 
   exitIsolation() {

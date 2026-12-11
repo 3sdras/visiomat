@@ -4,6 +4,7 @@
   import { LessonView } from "$lib/canvas/lessonView";
   import { nextStep, prevStep, restartLesson } from "$lib/lessons";
   import { app } from "$lib/state.svelte";
+  import { palettes } from "$lib/palettes.svelte";
 
   const view = new LessonView();
   let host = $state<HTMLDivElement>();
@@ -11,6 +12,12 @@
   onMount(() => {
     if (host) view.mount(host);
     return () => view.destroy();
+  });
+
+  // Cores novas (ESPEC-v5): a etapa à vista redesenha.
+  $effect(() => {
+    void palettes.version;
+    view.repaint();
   });
 
   const lesson = $derived(app.lesson);
@@ -68,7 +75,7 @@
     grid-template-rows: auto 1fr auto;
     min-width: 0;
     min-height: 0;
-    background: #0e1117;
+    background: var(--bg);
   }
   header {
     display: grid;

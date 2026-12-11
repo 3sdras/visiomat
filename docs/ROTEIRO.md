@@ -84,3 +84,18 @@
 2. Rótulos: `7 ÷ 2 = 7/2 = 3 e 1/2`; `6/4 = 1 e 2/4`.
 3. Por quê?: `−3 × (−2)` em 5 etapas termina com 6 positivos e "= +6"; `0,7²` termina com 49 quadradinhos
    numerados e "0,49"; `1,5²` usa 2 × 2 inteiros e "2,25"; as setas param em −5 e em 1,5.
+
+# Cores (`ESPEC-v5.md`)
+
+- [x] **M20 — Cores:** paletas Escura, Clara, Lousa e Papel; editor com as oito cores principais e "Mais cores",
+  prévia ao vivo; paletas do usuário salvas no localStorage, renomeáveis e apagáveis (ESPEC-v5).
+
+## Critérios de aceite (M20)
+1. Cores → Clara: cena, painéis e barra de status mudam na hora; células, seleção e câmera continuam onde
+   estavam; o app reaberto volta na Clara.
+2. Duplicar a Escura, mudar Fundo e Positivo: a cena muda a cada ajuste; Cancelar volta à Escura.
+3. Salvar uma paleta nova com outro nome: aparece na lista, fica escolhida e sobrevive a fechar e abrir o app;
+   Editar renomeia; Apagar (dois cliques) volta à Escura.
+4. Positivo e negativo parecidos dão aviso no editor.
+5. Inteiros, Álgebra (caixas abertas e fechadas), Mistério, Frações (pizzas) e Por quê? (tons e números das
+   aulas) ficam legíveis nas quatro prontas; trocar durante a reação do `=` muda o fundo na hora e o resto no fim.
