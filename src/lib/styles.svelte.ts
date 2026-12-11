@@ -6,6 +6,7 @@ const KEY = "visiomat.style";
 export const STYLES: { id: StyleId; name: string; hint: string }[] = [
   { id: "classic", name: "Clássico", hint: "Pontos, pizzas e caixas de presente" },
   { id: "microscope", name: "Microscópio", hint: "Células vivas, organelas e vesículas" },
+  { id: "boxes", name: "Caixas", hint: "Número é caixa aberta; incógnita, caixa fechada" },
 ];
 
 function load(): StyleId {

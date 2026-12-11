@@ -1,4 +1,4 @@
-# Especificação — Visiomat v5 (M20 Cores, M21 Estilo)
+# Especificação — Visiomat v5 (M20 Cores, M21–M22 Estilo)
 
 Delta sobre a v4. O que não está aqui continua valendo.
 
@@ -43,7 +43,7 @@ Delta sobre a v4. O que não está aqui continua valendo.
 
 ## 5. Estilo (M21)
 - O desenho dos objetos da cena, independente das cores: **Clássico** (o de sempre: pontos, pizzas, caixas de
-  presente) e **Microscópio**. No código: `style` (`src/lib/canvas/style.ts`), lido na hora de desenhar, como
+  presente), **Microscópio** e **Caixas** (§6). No código: `style` (`src/lib/canvas/style.ts`), lido na hora de desenhar, como
   `theme`. Só front: o Rust não muda.
 - O estilo muda só o desenho de cada coisa. Tamanhos, posições, áreas de clique, rótulos, a balança e todas as
   animações são os mesmos. Positivo é sempre azul e negativo vermelho (o tom vem da paleta). As aulas do Por quê?
@@ -61,4 +61,15 @@ Delta sobre a v4. O que não está aqui continua valendo.
   - fundo: textura fina parada e vinheta suave (até ~25 % mais escuro nos cantos), fixas na tela.
 - Botão **Estilo** na barra de status, ao lado de **Cores** (um painel aberto por vez): dois cartões com
   miniatura; clicar aplica na hora, pelo mesmo caminho da troca de paleta (§3). Lembrado em `visiomat.style`.
+
+## 6. Estilo Caixas (M22)
+- Número é caixa aberta; incógnita é caixa fechada. A unidade continua ponto e a fração continua pizza: o 1 não
+  vira caixa, senão número e incógnita se confundem.
+- Célula: caixa de papelão aberta, nas cores da célula; por dentro, a parede do fundo numa faixa no alto (cabe
+  no espaço livre de 14 px acima dos itens); por fora, as duas abas de cima abertas para os lados, baixas (7 px).
+  A mãe montada é a mesma caixa, tracejada.
+- Caixa `x` (ou `?`): caixa de papelão fechada, na cor do sinal; cantos retos, tampa com a emenda das abas e a
+  fita no meio, faixas de grau na lateral e o expoente, sem laço. Ao abrir, a tampa sobe como no Clássico; `x²`
+  abre em caixas `x` (caixa de caixas), como o motor já faz.
+- Sem respiração e sem fundo próprio (são do Microscópio).
 

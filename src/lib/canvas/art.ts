@@ -5,7 +5,7 @@
 import { Container, Graphics, Rectangle, Sprite, Text, type Renderer, type Texture } from "pixi.js";
 import type { Known, Sign } from "../types";
 import { BOX, PIE_R, dotRadius } from "./layout";
-import { microscope, mix } from "./style";
+import { boxes, microscope, mix } from "./style";
 import { theme } from "./theme";
 
 export type Detail = "block" | "closed" | "open";
@@ -264,6 +264,7 @@ function slice(sign: Sign, parts: number) {
  */
 function wrapping(sign: Sign, degree: number, ghost: boolean, part: Part = "whole") {
   if (microscope()) return vesicle(sign, degree, ghost, part);
+  if (boxes()) return carton(sign, degree, ghost, part);
   const h = BOX / 2;
   const k = color(sign);
   const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
@@ -322,7 +323,9 @@ function closed(sign: Sign, degree: number, part: Part, letter: string) {
 function block(sign: Sign, degree: number, letter: string) {
   const h = BOX / 2;
   const c = new Container();
-  const g = new Graphics().roundRect(-h + 1, -h + 1, BOX - 2, BOX - 2, microscope() ? 14 : 7).fill(color(sign));
+  const g = new Graphics()
+    .roundRect(-h + 1, -h + 1, BOX - 2, BOX - 2, microscope() ? 14 : boxes() ? 3 : 7)
+    .fill(color(sign));
   if (microscope()) {
     g.roundRect(-h + 3, -h + 3, BOX - 6, BOX - 6, 12).stroke({ width: 2, color: mix(color(sign), 0xffffff, 0.4) });
   }
@@ -387,6 +390,54 @@ function vesicle(sign: Sign, degree: number, ghost: boolean, part: Part) {
     });
     e.anchor.set(1, 0);
     e.position.set(h - 4, ghost ? -h + 2 : -h + 2 + LID);
+    c.addChild(e);
+  }
+  return c;
+}
+
+/**
+ * Caixas: a incógnita é uma caixa de papelão fechada, na cor do sinal. Cantos retos, tampa com a fita
+ * no meio, faixas de grau na lateral (como no Clássico) e o expoente escrito; sem laço. Mesmo quadro
+ * e mesmas peças (corpo e tampa) da caixa do Clássico.
+ */
+function carton(sign: Sign, degree: number, ghost: boolean, part: Part) {
+  const h = BOX / 2;
+  const k = color(sign);
+  const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
+  const line = ghost ? { width: 1.5, color: k, alpha: 0.95 } : { width: 1.5, color: 0x000000, alpha: 0.35 };
+  const white = (a: number) => ({ color: 0xffffff, alpha: ghost ? a * 0.55 : a });
+  const g = new Graphics();
+  const body = part !== "lid";
+  if (body) {
+    g.roundRect(-h + 2, -h + 3, BOX - 4, BOX - 4, 2)
+      .fill(fill)
+      .stroke(line);
+    for (let i = 0; i < Math.min(degree - 1, 3); i++) {
+      g.rect(-h + 5 + i * 5, -h + 2 + LID + 2, 3, BOX - LID - 7).fill(white(0.55));
+    }
+  }
+  if (part !== "body") {
+    // Tampa um pouco mais larga, com a emenda das abas e a fita por cima.
+    g.roundRect(-h, -h + 2, BOX, LID, 2)
+      .fill(ghost ? { color: k, alpha: 0.3 } : { color: k })
+      .roundRect(-h, -h + 2, BOX, LID, 2)
+      .fill({ color: 0x000000, alpha: ghost ? 0 : 0.22 })
+      .stroke(line)
+      .rect(-4, -h + 2, 8, LID)
+      .fill(white(0.5))
+      .moveTo(0, -h + 2)
+      .lineTo(0, -h + 2 + LID)
+      .stroke({ width: 1, color: 0x000000, alpha: ghost ? 0.15 : 0.3 });
+  }
+  const c = new Container();
+  c.addChild(g);
+  if (degree >= 2 && (ghost ? part !== "body" : body)) {
+    const e = new Text({
+      text: String(degree),
+      style: { fontFamily: theme.font, fontSize: ghost ? 10 : 12, fontWeight: "bold", fill: ghost ? k : 0xffffff },
+    });
+    e.anchor.set(1, 0);
+    e.position.set(h - 3, ghost ? -h + 2 : -h + 2 + LID);
     c.addChild(e);
   }
   return c;

@@ -111,3 +111,12 @@
 3. As células paradas respiram; os glóbulos não se mexem; durante a reação, nada respira.
 4. Microscópio com as quatro paletas: positivo e negativo distintos; o fundo não esconde nada.
 
+- [x] **M22 — Estilo Caixas:** número é caixa aberta, incógnita é caixa fechada com fita; pontos e pizzas
+  continuam (ESPEC-v5 §6).
+
+## Critérios de aceite (M22)
+1. Estilo → Caixas: as células viram caixas abertas e as caixas `x` viram caixas fechadas com fita, sem mudar
+   posições; Clássico volta ao de antes.
+2. Álgebra `x² [x = 2]`: as tampas saem, as caixas `x` caem nas caixas abertas e terminam em 4 pontos.
+3. Frações: a pizza dentro da caixa aberta, legível; a parede do fundo não cobre nenhum item.
+

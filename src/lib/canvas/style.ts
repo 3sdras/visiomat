@@ -1,16 +1,17 @@
-// Estilo dos objetos (ESPEC-v5 §5): Clássico ou Microscópio. Só muda o desenho de cada coisa;
+// Estilo dos objetos (ESPEC-v5 §5–6): Clássico, Microscópio ou Caixas. Só muda o desenho de cada coisa;
 // tamanhos, posições, áreas de clique, rótulos e animações são os mesmos nos dois.
 
 import { Container, Sprite, Texture, TilingSprite, type Graphics, type StrokeInput } from "pixi.js";
 import { dashedRoundRect } from "./dash";
 import { theme } from "./theme";
 
-export type StyleId = "classic" | "microscope";
+export type StyleId = "classic" | "microscope" | "boxes";
 
 /** Quem desenha lê daqui na hora de desenhar, como `theme`. */
 export const style = { id: "classic" as StyleId };
 
 export const microscope = () => style.id === "microscope";
+export const boxes = () => style.id === "boxes";
 
 /** `a` misturada com `b` na proporção `k` (0 = a, 1 = b). */
 export function mix(a: number, b: number, k: number) {
@@ -34,9 +35,10 @@ export function cellBody(
   dashed: boolean,
 ) {
   const m = microscope();
-  const r = m ? Math.min(26, w / 2, h / 2) : radius;
+  const r = m ? Math.min(26, w / 2, h / 2) : boxes() ? 4 : radius;
   const [l, t] = [x - w / 2, y - h / 2];
   g.roundRect(l, t, w, h, r).fill(theme.cellFill);
+  if (boxes()) openBox(g, l, t, w);
   if (m) {
     const i = 5;
     g.beginPath()
@@ -47,6 +49,29 @@ export function cellBody(
   if (dashed) dashedRoundRect(g, l, t, w, h, r);
   else g.roundRect(l, t, w, h, r);
   g.stroke(stroke);
+}
+
+/**
+ * Caixas (ESPEC-v5 §6): a célula é uma caixa aberta. Por dentro, a parede do fundo (faixa no alto);
+ * por fora, as duas abas de cima abertas para os lados, baixas para não chegar nas legendas.
+ */
+function openBox(g: Graphics, l: number, t: number, w: number) {
+  const wall = mix(theme.cellFill, theme.cellStroke, 0.3);
+  const band = Math.min(10, w * 0.12);
+  g.beginPath()
+    .rect(l + 3, t + 3, w - 6, band)
+    .fill(wall)
+    .moveTo(l + 3, t + 3 + band)
+    .lineTo(l + 9, t + 3)
+    .moveTo(w + l - 3, t + 3 + band)
+    .lineTo(w + l - 9, t + 3)
+    .stroke({ width: 1, color: theme.cellStroke, alpha: 0.5 });
+  const flap = Math.min(28, w * 0.3);
+  g.beginPath()
+    .poly([l, t, l + flap, t, l + flap - 8, t - 7, l - 6, t - 7])
+    .poly([l + w, t, l + w - flap, t, l + w - flap + 8, t - 7, l + w + 6, t - 7])
+    .fill(mix(theme.cellFill, theme.cellStroke, 0.18))
+    .stroke({ width: 1.5, color: theme.cellStroke });
 }
 
 /** Respiração da membrana parada: escala do corpo no instante `t` (s), com a fase da célula. */
