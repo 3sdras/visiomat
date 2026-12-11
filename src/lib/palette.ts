@@ -204,6 +204,67 @@ export const BUILT_IN: Palette[] = [
   },
 ];
 
+/**
+ * Cores fixas dos estilos de arte sob medida (ESPEC-v5 §7): a arte foi pintada para elas, então
+ * o editor de Cores só vale no Clássico.
+ */
+export const STYLE_PALETTES: Record<"microscope" | "boxes", Palette> = {
+  microscope: {
+    id: "style-microscope",
+    name: "Microscópio",
+    builtIn: true,
+    base: {
+      background: "#e9e6cc",
+      panel: "#f6f4e6",
+      cell: "#f1d6e3",
+      stroke: "#6e2f61",
+      text: "#33301f",
+      accent: "#b0600a",
+      pos: "#3d4fb8",
+      neg: "#c0354e",
+    },
+    extra: {
+      control: "#e8e4c8",
+      controlHover: "#ddd8b6",
+      line: "#c4bf95",
+      muted: "#77724f",
+      pill: "#fbf9ee",
+      groupStroke: "#6e2f61",
+      balance: "#ebe3d4",
+      tag: "#f0c27a",
+      ok: "#2f8a45",
+      warning: "#a86400",
+    },
+  },
+  boxes: {
+    id: "style-boxes",
+    name: "Caixas",
+    builtIn: true,
+    base: {
+      background: "#eadfc6",
+      panel: "#f4ecda",
+      cell: "#c99a62",
+      stroke: "#6a4624",
+      text: "#3a2a18",
+      accent: "#c4561c",
+      pos: "#2f6be0",
+      neg: "#d4402f",
+    },
+    extra: {
+      control: "#e7d9b9",
+      controlHover: "#dccaa2",
+      line: "#bfa275",
+      muted: "#7a6446",
+      pill: "#f6edd8",
+      groupStroke: "#4a2f16",
+      balance: "#d8c29a",
+      tag: "#f0c27a",
+      ok: "#3a8a45",
+      warning: "#a86400",
+    },
+  },
+};
+
 /** Paleta salva no localStorage, se estiver inteira; senão null. */
 export function parsePalette(v: unknown): Palette | null {
   if (typeof v !== "object" || v === null) return null;

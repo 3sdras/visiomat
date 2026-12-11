@@ -28,6 +28,7 @@
   $effect(() => {
     void palettes.version;
     void styles.id;
+    void styles.ready;
     view.repaint();
   });
 </script>

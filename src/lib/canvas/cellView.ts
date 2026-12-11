@@ -59,6 +59,8 @@ export class CellView {
   private highlight: Highlight = "none";
   private dashed = false;
   private resolution = 1;
+  /** Formato da membrana (Microscópio): o id da célula. */
+  private seed = 1;
 
   constructor(
     private art: GlobArt,
@@ -91,6 +93,7 @@ export class CellView {
   }
 
   update(cell: CellDto, keepPosition: boolean, lookup: Lookup) {
+    this.seed = cell.id;
     if (!keepPosition) this.container.position.set(cell.x, cell.y);
     this.label.text = this.labeled ? cell.label : "";
     this.label.visible = this.pill.visible = this.labeled;
@@ -200,7 +203,7 @@ export class CellView {
         this.sprites.set(g.id, sprite);
         this.globLayer.addChild(sprite);
       }
-      sprite.set(g.sign, g.degree, this.known, g.parts);
+      sprite.set(g.sign, g.degree, this.known, g.parts, g.id);
       sprite.position.set(layout.slots[i].x, layout.slots[i].y);
       sprite.rotation = layout.slots[i].r ?? 0;
       // Esmaecida: só a faixa de pontos.
@@ -268,7 +271,7 @@ export class CellView {
       picked: { width: 3, color: theme.selected },
       candidate: { width: 3, color: theme.candidate },
     }[this.highlight];
-    cellBody(this.body.clear(), 0, 0, w, h, 16, stroke, this.dashed);
+    cellBody(this.body.clear(), 0, 0, w, h, 16, stroke, this.dashed, this.seed);
 
     const lw = this.label.width + 20;
     const lh = this.label.height + 8;

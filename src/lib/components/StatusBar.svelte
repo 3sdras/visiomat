@@ -3,6 +3,7 @@
   import { app, type Speed } from "$lib/state.svelte";
   import Colors from "./Colors.svelte";
   import Style from "./Style.svelte";
+  import { styles } from "$lib/styles.svelte";
 
   let { assembly }: { assembly: Assembly } = $props();
 
@@ -48,7 +49,7 @@
     class="colorsButton"
     class:active={styleOpen}
     aria-pressed={styleOpen}
-    title="Estilo dos objetos: Clássico ou Microscópio"
+    title="Estilo dos objetos: Clássico, Microscópio ou Caixas"
     onclick={() => {
       styleOpen = !styleOpen;
       colorsOpen = false;
@@ -58,13 +59,16 @@
     class="colorsButton next"
     class:active={colorsOpen}
     aria-pressed={colorsOpen}
-    title="Cores da tela: paletas prontas e as suas"
+    disabled={styles.id !== "classic"}
+    title={styles.id === "classic"
+      ? "Cores da tela: paletas prontas e as suas"
+      : "As cores só mudam no estilo Clássico; os outros têm cores próprias"}
     onclick={() => {
       colorsOpen = !colorsOpen;
       styleOpen = false;
     }}>Cores</button
   >
-  {#if colorsOpen}
+  {#if colorsOpen && styles.id === "classic"}
     <Colors onclose={() => (colorsOpen = false)} />
   {/if}
   {#if styleOpen}
@@ -140,6 +144,10 @@
   .colorsButton.active {
     border-color: var(--accent);
     color: var(--accent);
+  }
+  .colorsButton:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
   .dot {
     width: 10px;

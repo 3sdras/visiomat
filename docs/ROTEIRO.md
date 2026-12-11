@@ -120,3 +120,13 @@
 2. Álgebra `x² [x = 2]`: as tampas saem, as caixas `x` caem nas caixas abertas e terminam em 4 pontos.
 3. Frações: a pizza dentro da caixa aberta, legível; a parede do fundo não cobre nenhum item.
 
+- [x] **M23 — Arte sob medida:** Microscópio (lâmina suja, células e organelas irregulares) e Caixas (mesa,
+  papelão, bolinhas de gude, caixas pintadas) com arte própria e cores fixas; Cores só no Clássico (ESPEC-v5 §7).
+
+## Critérios de aceite (M23)
+1. Estilo → Microscópio ou Caixas: a cena e a interface trocam para a arte e as cores do estilo, sem mudar
+   posições; o botão Cores fica apagado; voltar ao Clássico devolve a paleta escolhida antes.
+2. Álgebra `x³ [x = 2]` nos dois estilos: as caixas abrem, o conteúdo cabe dentro da boca e termina como no
+   Clássico.
+3. Frações `3/4` e `5/7`: as peças irregulares ou de madeira formam a pizza, legíveis.
+4. A forma de cada célula não salta enquanto ela cresce ou encolhe na reação.

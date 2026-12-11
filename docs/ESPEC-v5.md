@@ -1,4 +1,4 @@
-# Especificação — Visiomat v5 (M20 Cores, M21–M22 Estilo)
+# Especificação — Visiomat v5 (M20 Cores, M21–M23 Estilo)
 
 Delta sobre a v4. O que não está aqui continua valendo.
 
@@ -72,4 +72,30 @@ Delta sobre a v4. O que não está aqui continua valendo.
   fita no meio, faixas de grau na lateral e o expoente, sem laço. Ao abrir, a tampa sobe como no Clássico; `x²`
   abre em caixas `x` (caixa de caixas), como o motor já faz.
 - Sem respiração e sem fundo próprio (são do Microscópio).
+- A partir do M23 o desenho do Microscópio e das Caixas é o de §7; o texto acima vale para o que §7 não muda.
 
+## 7. Arte sob medida (M23)
+- Microscópio e Caixas ganham arte própria, desenhada para cores fixas. **Cores só vale no Clássico**: nos
+  outros dois o botão fica apagado (dica: "As cores só mudam no estilo Clássico; os outros têm cores
+  próprias") e a interface usa a paleta do estilo (`STYLE_PALETTES`). A paleta escolhida continua guardada e
+  volta ao retornar ao Clássico.
+- Posições, tamanhos, áreas de clique, rótulos e animações continuam os mesmos.
+- Peças fixas (glóbulo, fatias de 1/2 a 1/24, caixas de grau 1 a 3 inteira, corpo, tampa e aberta) são SVGs
+  gerados no front e rasterizados em texturas quando o estilo é escolhido (`src/lib/canvas/skin.ts`); até
+  ficarem prontas, e para fatias menores que 1/24, vale o desenho do Clássico. Letra e expoente vão por cima,
+  como texto. A prévia aprovada está em `docs/previa-estilos.html`.
+- Células são vetoriais (mudam de tamanho a cada quadro da reação).
+- Microscópio:
+  - lâmina clara com manchas e muita sujeira (detritos, bolhas, fibras), fixa na tela;
+  - célula de contorno irregular (formato fixo por célula, que acompanha o tamanho sem saltar), halo claro,
+    citoplasma manchado, retículo e grânulos;
+  - glóbulo: organela irregular (quatro moldes, escolhidos pelo glóbulo);
+  - fração: gomo irregular que ainda vale o mesmo que os outros;
+  - caixa: vesícula irregular; aberta, a boca rasgada no alto.
+- Caixas:
+  - mesa de madeira;
+  - célula: caixa de papelão aberta com sombra, abas e fundo; a mãe montada é uma bandeja rasa com o
+    tracejado a lápis no fundo;
+  - glóbulo: bolinha de gude; fração: peça de pizza de madeira pintada;
+  - caixa `x`: caixa pintada com fita e etiqueta.
+- Grupos da reação, no Microscópio e nas Caixas, usam a célula tracejada do estilo.

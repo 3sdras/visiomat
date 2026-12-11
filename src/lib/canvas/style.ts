@@ -1,28 +1,26 @@
-// Estilo dos objetos (ESPEC-v5 §5–6): Clássico, Microscópio ou Caixas. Só muda o desenho de cada coisa;
-// tamanhos, posições, áreas de clique, rótulos e animações são os mesmos nos dois.
+// Estilo dos objetos (ESPEC-v5 §5–7): Clássico, Microscópio ou Caixas. Só muda o desenho de cada coisa;
+// tamanhos, posições, áreas de clique, rótulos e animações são os mesmos nos três.
 
-import { Container, Sprite, Texture, TilingSprite, type Graphics, type StrokeInput } from "pixi.js";
-import { dashedRoundRect } from "./dash";
+import { Container, FillGradient, FillPattern, Sprite, type Graphics, type StrokeInput, type Texture } from "pixi.js";
+import { dashedLine, dashedRoundRect } from "./dash";
+import { backdropTexture, contour, curve, rng, skinReady, skinTexture, stretch, type Pt, type SkinId } from "./skin";
 import { theme } from "./theme";
 
-export type StyleId = "classic" | "microscope" | "boxes";
+export type StyleId = "classic" | SkinId;
 
 /** Quem desenha lê daqui na hora de desenhar, como `theme`. */
 export const style = { id: "classic" as StyleId };
 
 export const microscope = () => style.id === "microscope";
-export const boxes = () => style.id === "boxes";
 
-/** `a` misturada com `b` na proporção `k` (0 = a, 1 = b). */
-export function mix(a: number, b: number, k: number) {
-  const ch = (c: number, s: number) => (c >> s) & 0xff;
-  const lerp = (s: number) => Math.round(ch(a, s) + (ch(b, s) - ch(a, s)) * k) << s;
-  return lerp(16) | lerp(8) | lerp(0);
+/** O estilo de arte sob medida em uso, se as peças dele já estão prontas. */
+export function skin(): SkinId | null {
+  return style.id !== "classic" && skinReady(style.id) ? style.id : null;
 }
 
 /**
- * Corpo de uma célula com centro em (x, y). No Microscópio: cantos mais redondos e uma faixa
- * translúcida por dentro do contorno (a membrana dupla); o contorno é o de sempre (destaque incluso).
+ * Corpo de uma célula com centro em (x, y). `stroke`: o contorno (o de sempre, ou o destaque de
+ * escolhida ou candidata). `seed`: o formato da membrana (Microscópio), o mesmo enquanto a célula existir.
  */
 export function cellBody(
   g: Graphics,
@@ -33,45 +31,161 @@ export function cellBody(
   radius: number,
   stroke: StrokeInput,
   dashed: boolean,
+  seed = 1,
 ) {
-  const m = microscope();
-  const r = m ? Math.min(26, w / 2, h / 2) : boxes() ? 4 : radius;
+  const s = skin();
+  if (s === "microscope") return microCell(g, x - w / 2, y - h / 2, w, h, stroke, dashed, seed);
+  if (s === "boxes") return crateCell(g, x - w / 2, y - h / 2, w, h, stroke, dashed);
   const [l, t] = [x - w / 2, y - h / 2];
-  g.roundRect(l, t, w, h, r).fill(theme.cellFill);
-  if (boxes()) openBox(g, l, t, w);
-  if (m) {
-    const i = 5;
-    g.beginPath()
-      .roundRect(l + i, t + i, w - 2 * i, h - 2 * i, Math.max(4, r - i))
-      .stroke({ width: 4, color: theme.cellStroke, alpha: 0.22 });
-  }
+  g.roundRect(l, t, w, h, radius).fill(theme.cellFill);
   g.beginPath();
-  if (dashed) dashedRoundRect(g, l, t, w, h, r);
-  else g.roundRect(l, t, w, h, r);
+  if (dashed) dashedRoundRect(g, l, t, w, h, radius);
+  else g.roundRect(l, t, w, h, radius);
   g.stroke(stroke);
 }
 
+function trace(g: Graphics, P: Pt[], closed = true) {
+  g.beginPath().moveTo(P[0][0], P[0][1]);
+  for (const c of curve(P, closed)) g.bezierCurveTo(...c);
+  if (closed) g.closePath();
+  return g;
+}
+
+function inside(P: Pt[], x: number, y: number) {
+  let hit = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [[xi, yi], [xj, yj]] = [P[i], P[j]];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+let filled: { texture: Texture; pattern: FillPattern } | null = null;
+
+/** Textura de preenchimento do estilo, repetida sem emenda. */
+function pattern(id: SkinId) {
+  const texture = skinTexture(id, "fill");
+  if (!texture) return null;
+  if (filled?.texture !== texture) filled = { texture, pattern: new FillPattern(texture, "repeat") };
+  return filled.pattern;
+}
+
 /**
- * Caixas (ESPEC-v5 §6): a célula é uma caixa aberta. Por dentro, a parede do fundo (faixa no alto);
- * por fora, as duas abas de cima abertas para os lados, baixas para não chegar nas legendas.
+ * Microscópio (ESPEC-v5 §5): membrana dupla de contorno irregular, halo claro da luz, citoplasma manchado,
+ * retículo apagado e grânulos bem menores que uma organela. A onda não passa do espaço livre da célula.
  */
-function openBox(g: Graphics, l: number, t: number, w: number) {
-  const wall = mix(theme.cellFill, theme.cellStroke, 0.3);
-  const band = Math.min(10, w * 0.12);
+function microCell(
+  g: Graphics,
+  l: number,
+  t: number,
+  w: number,
+  h: number,
+  stroke: StrokeInput,
+  dashed: boolean,
+  seed: number,
+) {
+  const r = Math.min(26, w / 2, h / 2);
+  const o = { amp: Math.min(4.6, 2.4 + (w + h) / 140), seed, live: true };
+  const ring = (inset: number) => contour(l, t, w, h, r, { ...o, inset });
+  const P = ring(0);
+  trace(g, ring(-1.8)).stroke({ width: 2.2, color: 0xffffff, alpha: 0.75 });
+  trace(g, P).fill({ color: theme.cellFill, alpha: dashed ? 0.5 : 0.9 });
+  const fill = pattern("microscope");
+  if (fill) trace(g, P).fill({ fill, alpha: dashed ? 0.3 : 0.55 });
+  const rnd = rng(seed);
+  for (let i = 0; i < 3; i++) {
+    const a = rnd();
+    trace(g, stretch(ring(7 + i * 2.6), a, a + 0.12 + rnd() * 0.1), false).stroke({
+      width: 0.8,
+      color: 0xa8608f,
+      alpha: 0.22,
+    });
+  }
+  const room = ring(5);
+  g.beginPath();
+  for (let i = 0; i < (w * h) / 240; i++) {
+    const [gx, gy, gr] = [l + 6 + rnd() * (w - 12), t + 6 + rnd() * (h - 12), 0.45 + rnd() * 0.5];
+    if (inside(room, gx, gy)) g.circle(gx, gy, gr);
+  }
+  g.fill({ color: 0x8d4d7c, alpha: 0.28 });
+  trace(g, ring(1.8)).stroke({ width: 3.2, color: 0xc58fb2, alpha: 0.35 });
+  const line = (pts: Pt[], s: StrokeInput) => {
+    if (dashed) dashedLine(g.beginPath(), [...pts, pts[0]], 6, 4.5);
+    else trace(g, pts);
+    g.stroke(s);
+  };
+  line(ring(3.6), { width: 0.9, color: 0x8e4d7e, alpha: 0.5 });
+  line(P, stroke);
+}
+
+let shade: FillGradient | null = null;
+
+/**
+ * Caixas (ESPEC-v5 §6): caixa de papelão aberta vista de cima, com sombra na mesa, abas de cima abertas,
+ * quatro paredes e o fundo. A montagem é uma bandeja (paredes baixas) com o tracejado a lápis no fundo.
+ */
+function crateCell(g: Graphics, L: number, T: number, w: number, h: number, stroke: StrokeInput, dashed: boolean) {
+  const [R, B, t] = [L + w, T + h, dashed ? 5 : 9];
+  // Sombra suave: retângulos fracos, do mais largo ao mais justo.
+  for (let i = 3; i >= 0; i--) {
+    g.beginPath()
+      .roundRect(L + 3 - i * 1.5, T + 5 - i * 1.5, w + i * 3, h + i * 3, 2 + i * 1.5)
+      .fill({ color: 0x1c0f04, alpha: 0.1 });
+  }
+  if (!dashed) {
+    const fl = Math.min(30, w * 0.32);
+    const flaps: Pt[][] = [
+      [[L, T], [L + fl, T], [L + fl - 6, T - 9], [L - 5, T - 8]],
+      [[R, T], [R - fl, T], [R - fl + 6, T - 9], [R + 5, T - 8]],
+    ];
+    for (const [a, b, c, e] of flaps) {
+      g.beginPath()
+        .poly([...a, ...b, ...c, ...e])
+        .fill(0xd8ae78)
+        .stroke({ width: 0.8, color: 0x6e4b28, join: "round" });
+      dashedLine(g.beginPath(), [[e[0], e[1] + 0.6], [c[0], c[1] + 0.6]], 1, 1.2);
+      g.stroke({ width: 1.4, color: 0x7a5530, alpha: 0.6 });
+    }
+  }
+  g.beginPath().roundRect(L, T, w, h, 1.5).fill(0xc99a62);
+  const [l1, t1, r1, b1] = [L + 1, T + 1, R - 1, B - 1];
+  g.beginPath().poly([l1, t1, r1, t1, r1 - t, t1 + t, l1 + t, t1 + t]).fill(0x9a6f41);
+  g.beginPath().poly([l1, t1, l1 + t, t1 + t, l1 + t, b1 - t, l1, b1]).fill(0xa9794a);
+  g.beginPath().poly([r1, t1, r1, b1, r1 - t, b1 - t, r1 - t, t1 + t]).fill(0xb68756);
+  g.beginPath().poly([l1, b1, r1, b1, r1 - t, b1 - t, l1 + t, b1 - t]).fill(0xc6965f);
   g.beginPath()
-    .rect(l + 3, t + 3, w - 6, band)
-    .fill(wall)
-    .moveTo(l + 3, t + 3 + band)
-    .lineTo(l + 9, t + 3)
-    .moveTo(w + l - 3, t + 3 + band)
-    .lineTo(w + l - 9, t + 3)
-    .stroke({ width: 1, color: theme.cellStroke, alpha: 0.5 });
-  const flap = Math.min(28, w * 0.3);
+    .moveTo(l1, t1)
+    .lineTo(l1 + t, t1 + t)
+    .moveTo(r1, t1)
+    .lineTo(r1 - t, t1 + t)
+    .moveTo(l1, b1)
+    .lineTo(l1 + t, b1 - t)
+    .moveTo(r1, b1)
+    .lineTo(r1 - t, b1 - t)
+    .stroke({ width: 0.6, color: 0x6a4624, alpha: 0.35 });
+  const [fx, fy, fw, fh] = [l1 + t, t1 + t, w - 2 - 2 * t, h - 2 - 2 * t];
+  g.beginPath().rect(fx, fy, fw, fh).fill(0xc6965e);
+  const fill = pattern("boxes");
+  if (fill) g.beginPath().rect(fx, fy, fw, fh).fill({ fill, alpha: 0.5 });
+  shade ??= new FillGradient({
+    type: "linear",
+    start: { x: 0, y: 0 },
+    end: { x: 0, y: 1 },
+    colorStops: [
+      { offset: 0, color: "rgba(42,22,6,0.32)" },
+      { offset: 1, color: "rgba(42,22,6,0)" },
+    ],
+    textureSpace: "local",
+  });
+  g.beginPath().rect(fx, fy, fw, Math.min(8, fh)).fill(shade);
   g.beginPath()
-    .poly([l, t, l + flap, t, l + flap - 8, t - 7, l - 6, t - 7])
-    .poly([l + w, t, l + w - flap, t, l + w - flap + 8, t - 7, l + w + 6, t - 7])
-    .fill(mix(theme.cellFill, theme.cellStroke, 0.18))
-    .stroke({ width: 1.5, color: theme.cellStroke });
+    .roundRect(L + 0.6, T + 0.6, w - 1.2, h - 1.2, 1.2)
+    .stroke({ width: 1, color: 0xecc893, alpha: 0.75 });
+  if (dashed) {
+    dashedRoundRect(g.beginPath(), fx + 4, fy + 4, fw - 8, fh - 8, 2, 5, 4);
+    g.stroke({ width: 1.1, color: 0x4a2f16, alpha: 0.55 });
+  }
+  g.beginPath().roundRect(L, T, w, h, 1.5).stroke(stroke);
 }
 
 /** Respiração da membrana parada: escala do corpo no instante `t` (s), com a fase da célula. */
@@ -88,76 +202,58 @@ export function calm() {
 }
 
 /**
- * Fundo do Microscópio, fixo na tela: textura fina parada e vinheta suave (no máximo ~25 % mais
- * escuro nos cantos). Vazio no Clássico.
+ * Fundo do estilo, fixo na tela: a lâmina do Microscópio ou a mesa de madeira das Caixas. Gerado do
+ * tamanho da tela, fora do quadro; ao redimensionar, estica e se refaz quando a janela para.
+ * Vazio no Clássico.
  */
 export class Backdrop {
   readonly container = new Container();
-  private grain: TilingSprite | null = null;
-  private vignette: Sprite | null = null;
+  private sprite: Sprite | null = null;
+  private key = "";
+  private token = 0;
+  private timer = 0;
 
   constructor() {
     this.container.eventMode = "none";
   }
 
   draw(width: number, height: number) {
-    this.clear();
-    if (!microscope()) return;
-    this.grain = new TilingSprite({ texture: grainTexture(), width, height });
-    this.grain.alpha = 0.5;
-    this.vignette = new Sprite(vignetteTexture());
-    this.vignette.width = width;
-    this.vignette.height = height;
-    this.container.addChild(this.grain, this.vignette);
+    const id = style.id;
+    if (id === "classic") {
+      this.token++;
+      this.key = "";
+      this.clear();
+      return;
+    }
+    const key = `${id}:${width}x${height}`;
+    if (key === this.key) return;
+    this.key = key;
+    void this.render(id, width, height);
   }
 
   resize(width: number, height: number) {
-    if (this.grain) {
-      this.grain.width = width;
-      this.grain.height = height;
+    if (this.sprite) {
+      this.sprite.width = width;
+      this.sprite.height = height;
     }
-    if (this.vignette) {
-      this.vignette.width = width;
-      this.vignette.height = height;
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.draw(width, height), 300);
+  }
+
+  private async render(id: SkinId, width: number, height: number) {
+    const token = ++this.token;
+    const texture = await backdropTexture(id, width, height, Math.min(2, window.devicePixelRatio));
+    if (token !== this.token) {
+      texture.destroy(true);
+      return;
     }
+    this.clear();
+    this.sprite = new Sprite(texture);
+    this.container.addChild(this.sprite);
   }
 
   private clear() {
     for (const c of this.container.removeChildren()) c.destroy({ texture: true, textureSource: true });
-    this.grain = null;
-    this.vignette = null;
+    this.sprite = null;
   }
-}
-
-const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
-
-/** Pontinhos de 1 px na cor do contorno, bem fracos: nada que se pareça com um glóbulo. */
-function grainTexture() {
-  const size = 160;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = hex(theme.cellStroke);
-  // Pseudoaleatório fixo: o fundo é o mesmo a cada desenho.
-  let seed = 7;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  for (let i = 0; i < 260; i++) {
-    ctx.globalAlpha = 0.04 + rand() * 0.06;
-    ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 1, 1);
-  }
-  return Texture.from(canvas);
-}
-
-function vignetteTexture() {
-  const size = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext("2d")!;
-  const c = size / 2;
-  const g = ctx.createRadialGradient(c, c, size * 0.3, c, c, size * 0.72);
-  g.addColorStop(0, "rgba(0,0,0,0)");
-  g.addColorStop(1, "rgba(0,0,0,0.25)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  return Texture.from(canvas);
 }

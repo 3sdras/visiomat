@@ -5,7 +5,8 @@
 import { Container, Graphics, Rectangle, Sprite, Text, type Renderer, type Texture } from "pixi.js";
 import type { Known, Sign } from "../types";
 import { BOX, PIE_R, dotRadius } from "./layout";
-import { boxes, microscope, mix } from "./style";
+import { BOX_HALF, SLICE_HALF, UNIT_HALF, UNIT_VARIANTS, skinTexture, type BoxPart, type SkinId } from "./skin";
+import { skin } from "./style";
 import { theme } from "./theme";
 
 export type Detail = "block" | "closed" | "open";
@@ -34,7 +35,10 @@ export class GlobArt {
 
   constructor(private renderer: Renderer) {}
 
-  /** `parts`: ponto inteiro (1) ou fatia de 1/parts (ESPEC-v2 §10.1). */
+  /**
+   * `parts`: ponto inteiro (1) ou fatia de 1/parts (ESPEC-v2 §10.1). `variant`: qual molde de organela
+   * (Microscópio, ESPEC-v5 §5); quem chama passa o id do glóbulo.
+   */
   get(
     sign: Sign,
     degree: number,
@@ -42,21 +46,27 @@ export class GlobArt {
     known: Known | null = null,
     part: Part = "whole",
     parts = 1,
+    variant = 0,
   ): Texture {
     if (detail === "block") part = "whole";
+    const sk = skin();
     // O conteúdo só aparece no corpo da caixa aberta.
     const inside = detail === "open" && part !== "lid" && known ? `k${known.count}${known.flip}` : "";
     const r = dotRadius();
-    const key = degree === 0 ? `${sign}0p${parts}r${r}` : `${sign}${degree}${detail}${part}${inside}${this.letter}`;
+    const v = sk === "microscope" && degree === 0 && parts === 1 ? variant % UNIT_VARIANTS : 0;
+    const key =
+      (sk ?? "") +
+      (degree === 0 ? `${sign}0p${parts}r${r}v${v}` : `${sign}${degree}${detail}${part}${inside}${this.letter}`);
     let t = this.cache.get(key);
     if (t) return t;
     if (degree === 0) {
       // Fatia e ponto no mesmo quadro: o centro da textura é o centro da pizza.
-      const R = parts > 1 ? PIE_R : r;
-      const target = parts > 1 ? slice(sign, parts) : dot(sign, r);
+      const art = sk ? skinDot(sk, sign, r, parts, v) : null;
+      const R = art ? (parts > 1 ? SLICE_HALF : (UNIT_HALF * r) / 9) : (parts > 1 ? PIE_R : r) + 1;
+      const target = art ?? (parts > 1 ? slice(sign, parts) : dot(sign, r));
       t = this.renderer.generateTexture({
         target,
-        frame: new Rectangle(-R - 1, -R - 1, 2 * R + 2, 2 * R + 2),
+        frame: new Rectangle(-R, -R, 2 * R, 2 * R),
         resolution: 6,
         antialias: true,
       });
@@ -64,12 +74,16 @@ export class GlobArt {
     } else {
       const target =
         detail === "block"
-          ? block(sign, degree, this.letter)
+          ? sk
+            ? skinBox(sk, sign, degree, "whole", this.letter, true)
+            : block(sign, degree, this.letter)
           : detail === "open"
-            ? this.open(sign, degree, known, part)
-            : closed(sign, degree, part, this.letter);
+            ? this.open(sign, degree, known, part, sk)
+            : sk
+              ? skinBox(sk, sign, degree, part, this.letter, false)
+              : closed(sign, degree, part, this.letter);
       // Mesmo quadro nos três níveis: as camadas de um item ficam alinhadas.
-      const h = BOX / 2 + 1;
+      const h = sk ? BOX_HALF : BOX / 2 + 1;
       t = this.renderer.generateTexture({
         target,
         frame: new Rectangle(-h, -h, 2 * h, 2 * h),
@@ -92,14 +106,15 @@ export class GlobArt {
    * Caixa aberta: translúcida, com o que tem dentro. Sem x conhecido, dois itens de um grau abaixo
    * e reticências; com x conhecido, os `count` itens (até 9; acima, grade 3×3 esmaecida e o número).
    */
-  private open(sign: Sign, degree: number, known: Known | null, part: Part) {
-    const c = wrapping(sign, degree, true, part);
+  private open(sign: Sign, degree: number, known: Known | null, part: Part, sk: SkinId | null) {
+    const c = sk ? skinBox(sk, sign, degree, part === "lid" ? "lid" : "open", this.letter, false) : wrapping(sign, degree, true, part);
     if (part === "lid") return c;
     if (!known) {
-      const y = LID / 2 + 4;
-      for (const x of [-7, 6]) c.addChild(this.mini(sign, degree - 1, x, y, 13));
+      // Na arte dos estilos a boca é redonda ou funda: o par sobe e as reticências vão embaixo.
+      const y = sk ? 1 : LID / 2 + 4;
+      for (const x of sk ? [-6.5, 6.5] : [-7, 6]) c.addChild(this.mini(sign, degree - 1, x, y, sk ? 12 : 13));
       const dots = label("…", 16, color(sign));
-      dots.position.set(15, y + 2);
+      dots.position.set(sk ? 0 : 15, sk ? y + 9 : y + 2);
       c.addChild(dots);
       return c;
     }
@@ -109,11 +124,11 @@ export class GlobArt {
     if (n === 0) return c;
     const cols = Math.ceil(Math.sqrt(n));
     const rows = Math.ceil(n / cols);
-    // Área livre abaixo da tampa, à direita das faixas: 32 × 22 (28 × 22 com faixas).
-    const width = degree >= 2 ? 28 : 32;
-    const cx = degree >= 2 ? 3 : 0;
-    const step = Math.min(width / cols, 22 / rows);
-    const top = -BOX / 2 + LID + 5;
+    // Área livre abaixo da tampa, à direita das faixas: 32 × 22 (28 × 22 com faixas); 26 × 20 na arte dos estilos.
+    const width = sk ? 26 : degree >= 2 ? 28 : 32;
+    const cx = !sk && degree >= 2 ? 3 : 0;
+    const step = Math.min(width / cols, (sk ? 20 : 22) / rows);
+    const top = sk ? -9 : -BOX / 2 + LID + 5;
     const grid = new Container();
     for (let i = 0; i < n; i++) {
       const x = cx + ((i % cols) - (cols - 1) / 2) * step;
@@ -148,6 +163,7 @@ export class Item extends Container {
   private sign: Sign | null = null;
   private degree = -1;
   private parts = 1;
+  private variant = 0;
   private known: Known | null = null;
   private px = BOX;
   private layers = new Map<Detail, Sprite>();
@@ -156,13 +172,25 @@ export class Item extends Container {
     super();
   }
 
-  /** `known`: x conhecido, para a caixa aberta mostrar o conteúdo. `parts`: tamanho da peça. */
-  set(sign: Sign, degree: number, known: Known | null = null, parts = 1) {
-    if (sign === this.sign && degree === this.degree && known === this.known && parts === this.parts) return;
+  /**
+   * `known`: x conhecido, para a caixa aberta mostrar o conteúdo. `parts`: tamanho da peça.
+   * `variant`: molde de organela (o id do glóbulo).
+   */
+  set(sign: Sign, degree: number, known: Known | null = null, parts = 1, variant = 0) {
+    if (
+      sign === this.sign &&
+      degree === this.degree &&
+      known === this.known &&
+      parts === this.parts &&
+      variant === this.variant
+    ) {
+      return;
+    }
     this.sign = sign;
     this.degree = degree;
     this.known = known;
     this.parts = parts;
+    this.variant = variant;
     for (const s of this.layers.values()) s.destroy();
     this.layers.clear();
     this.refresh();
@@ -199,7 +227,7 @@ export class Item extends Container {
   private layer(detail: Detail) {
     let s = this.layers.get(detail);
     if (s) return s;
-    s = new Sprite(this.art.get(this.sign!, this.degree, detail, this.known, "whole", this.parts));
+    s = new Sprite(this.art.get(this.sign!, this.degree, detail, this.known, "whole", this.parts, this.variant));
     s.anchor.set(0.5);
     this.layers.set(detail, s);
     const order: Detail[] = ["open", "closed", "block"];
@@ -224,7 +252,6 @@ function label(text: string, size: number, fill: number, italic = false) {
 }
 
 function dot(sign: Sign, r: number) {
-  if (microscope()) return organelle(sign, r);
   return new Graphics()
     .circle(0, 0, r)
     .fill(color(sign))
@@ -237,21 +264,6 @@ function slice(sign: Sign, parts: number) {
   const a0 = -Math.PI / 2;
   const a1 = a0 + (2 * Math.PI) / parts;
   const g = new Graphics().moveTo(0, 0).arc(0, 0, PIE_R, a0, a1).closePath().fill(color(sign));
-  if (microscope()) {
-    // Gomo de organela: citoplasma mais escuro por dentro e a borda de fora clara.
-    g.beginPath()
-      .moveTo(0, 0)
-      .arc(0, 0, PIE_R * 0.62, a0, a1)
-      .closePath()
-      .fill({ color: mix(color(sign), 0x000000, 0.35), alpha: 0.45 })
-      .beginPath()
-      .arc(0, 0, PIE_R - 1.5, a0, a1)
-      .stroke({ width: parts > 12 ? 1 : 2, color: mix(color(sign), 0xffffff, 0.45) })
-      .beginPath()
-      .moveTo(0, 0)
-      .arc(0, 0, PIE_R, a0, a1)
-      .closePath();
-  }
   return g
     // Fatias finas (até 1/24, ESPEC-v3 §6): contorno fino, senão ele come a fatia.
     .stroke({ width: parts > 12 ? 0.6 : 1.5, color: theme.cellFill, alignment: 1 });
@@ -263,8 +275,6 @@ function slice(sign: Sign, parts: number) {
  * (com faixas e expoente) ou só a tampa (com o laço).
  */
 function wrapping(sign: Sign, degree: number, ghost: boolean, part: Part = "whole") {
-  if (microscope()) return vesicle(sign, degree, ghost, part);
-  if (boxes()) return carton(sign, degree, ghost, part);
   const h = BOX / 2;
   const k = color(sign);
   const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
@@ -323,123 +333,98 @@ function closed(sign: Sign, degree: number, part: Part, letter: string) {
 function block(sign: Sign, degree: number, letter: string) {
   const h = BOX / 2;
   const c = new Container();
-  const g = new Graphics()
-    .roundRect(-h + 1, -h + 1, BOX - 2, BOX - 2, microscope() ? 14 : boxes() ? 3 : 7)
-    .fill(color(sign));
-  if (microscope()) {
-    g.roundRect(-h + 3, -h + 3, BOX - 6, BOX - 6, 12).stroke({ width: 2, color: mix(color(sign), 0xffffff, 0.4) });
-  }
-  c.addChild(g);
+  c.addChild(new Graphics().roundRect(-h + 1, -h + 1, BOX - 2, BOX - 2, 7).fill(color(sign)));
   const text = degree >= 2 ? `${letter}${SUPERSCRIPT[degree]}` : letter;
   c.addChild(label(text, degree >= 2 ? 24 : 28, 0xffffff, true));
   return c;
 }
 
-/** Microscópio: organela com borda clara, núcleo escuro e brilho; o mesmo raio do ponto. */
-function organelle(sign: Sign, r: number) {
-  const k = color(sign);
-  return new Graphics()
-    .circle(0, 0, r)
-    .fill(k)
-    .circle(0, 0, r - Math.max(0.8, r * 0.09))
-    .stroke({ width: Math.max(1, r * 0.16), color: mix(k, 0xffffff, 0.45) })
-    .circle(r * 0.12, r * 0.12, r * 0.4)
-    .fill({ color: mix(k, 0x000000, 0.45), alpha: 0.8 })
-    .circle(-r * 0.36, -r * 0.36, r * 0.2)
-    .fill({ color: 0xffffff, alpha: 0.35 });
+/** Peça pronta do estilo (organela, bolinha, gomo, peça de fração), ou null se não houver (fatia > 1/24). */
+function skinDot(sk: SkinId, sign: Sign, r: number, parts: number, variant: number) {
+  const t = skinTexture(sk, parts > 1 ? `slice-${sign}-${parts}` : `unit-${sign}-${variant}`);
+  if (!t) return null;
+  const half = parts > 1 ? SLICE_HALF : (UNIT_HALF * r) / 9;
+  const s = new Sprite(t);
+  s.anchor.set(0.5);
+  s.width = s.height = 2 * half;
+  const c = new Container();
+  c.addChild(s);
+  return c;
+}
+
+const INK: Record<SkinId, Record<Sign, number>> = {
+  microscope: { pos: 0x1f2a6e, neg: 0x5e1426 },
+  boxes: { pos: 0x1d356f, neg: 0x7a1f16 },
+};
+
+function serif(text: string, size: number, fill: number, stroke = 0, bold = true) {
+  const t = new Text({
+    text,
+    style: {
+      fontFamily: "Georgia, 'Times New Roman', serif",
+      fontSize: size,
+      fontStyle: "italic",
+      fontWeight: bold ? "bold" : "normal",
+      fill,
+      ...(stroke ? { stroke: { color: stroke, width: size / 7 } } : {}),
+    },
+    resolution: 8,
+  });
+  t.anchor.set(0.5);
+  return t;
+}
+
+function number(text: string, size: number, fill: number, stroke = 0) {
+  const t = new Text({
+    text,
+    style: {
+      fontFamily: theme.font,
+      fontSize: size,
+      fontWeight: "bold",
+      fill,
+      ...(stroke ? { stroke: { color: stroke, width: 2 } } : {}),
+    },
+    resolution: 8,
+  });
+  t.anchor.set(0.5);
+  return t;
 }
 
 /**
- * Microscópio: a caixa vira vesícula. Corpo de cantos bem redondos, uma parede a mais por grau
- * acima de 1 (até 3) e o expoente escrito; a tampa é a calota de cima, que se rompe ao abrir.
- * Mesmo quadro BOX × BOX, mesmas peças (corpo e tampa) da caixa do Clássico.
+ * Caixa do estilo (ESPEC-v5 §5–6): vesícula ou caixa pintada, inteira, só o corpo, só a tampa ou aberta.
+ * A letra e o expoente vêm por cima: no Microscópio, brancos com contorno; nas Caixas, a tinta da etiqueta.
+ * `big`: bloco de longe, só a letra grande.
  */
-function vesicle(sign: Sign, degree: number, ghost: boolean, part: Part) {
-  const h = BOX / 2;
-  const k = color(sign);
-  const rim = mix(k, 0xffffff, 0.45);
-  const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
-  const g = new Graphics();
-  const body = part !== "lid";
-  if (body) {
-    g.roundRect(-h + 1, -h + 3, BOX - 2, BOX - 4, 13)
-      .fill(fill)
-      .stroke({ width: 1.5, color: ghost ? k : rim, alpha: ghost ? 0.95 : 1 });
-    // Paredes de grau só na fechada: na aberta atrapalhariam o que tem dentro (o expoente fica).
-    for (let i = 0; i < (ghost ? 0 : Math.min(degree - 1, 3)); i++) {
-      const inset = 3 + i * 2.5;
-      g.roundRect(-h + 1 + inset, -h + 3 + inset, BOX - 2 - 2 * inset, BOX - 4 - 2 * inset, Math.max(4, 13 - inset))
-        .stroke({ width: 1, color: rim, alpha: 0.75 });
-    }
-  }
-  if (part !== "body") {
-    // Calota de cima: a parte que se rompe; uma costura clara a separa do corpo.
-    g.roundRect(-h + 1, -h + 2, BOX - 2, LID, 6)
-      .fill(ghost ? { color: k, alpha: 0.3 } : { color: mix(k, 0x000000, 0.2) })
-      .stroke({ width: 1.5, color: ghost ? k : rim, alpha: ghost ? 0.95 : 1 })
-      .moveTo(-h + 6, -h + 2 + LID)
-      .lineTo(h - 6, -h + 2 + LID)
-      .stroke({ width: 1, color: 0xffffff, alpha: ghost ? 0.4 : 0.6 });
-  }
+function skinBox(sk: SkinId, sign: Sign, degree: number, part: BoxPart, letter: string, big: boolean) {
   const c = new Container();
-  c.addChild(g);
-  if (degree >= 2 && (ghost ? part !== "body" : body)) {
-    const e = new Text({
-      text: String(degree),
-      style: { fontFamily: theme.font, fontSize: ghost ? 10 : 12, fontWeight: "bold", fill: ghost ? k : 0xffffff },
-    });
-    e.anchor.set(1, 0);
-    e.position.set(h - 4, ghost ? -h + 2 : -h + 2 + LID);
+  const s = new Sprite(skinTexture(sk, `box-${sign}-${Math.min(degree, 3)}-${part}`) ?? undefined);
+  s.anchor.set(0.5);
+  s.width = s.height = 2 * BOX_HALF;
+  c.addChild(s);
+  const m = sk === "microscope";
+  const ink = INK[sk][sign];
+  if (big) {
+    const text = degree >= 2 ? `${letter}${SUPERSCRIPT[degree] ?? ""}` : letter;
+    c.addChild(serif(text, degree >= 2 ? 24 : 28, 0xffffff, ink));
+    return c;
+  }
+  if (part === "lid") return c;
+  if (part === "open") {
+    if (degree >= 2) {
+      // Nas Caixas, sobre a faixa escura do fundo da caixa; no Microscópio, ao lado da boca rasgada.
+      const e = number(String(degree), 9, 0xffffff, ink);
+      e.position.set(m ? 21 : 13, m ? -13 : -12);
+      c.addChild(e);
+    }
+    return c;
+  }
+  const x = m ? serif(letter, 17, 0xffffff, ink) : serif(letter, 14, ink);
+  x.position.set(degree >= 2 ? -2 : 0, m ? 7.5 : 4.6);
+  c.addChild(x);
+  if (degree >= 2) {
+    const e = m ? number(String(degree), 9, 0xffffff, ink) : number(String(degree), 7.5, ink);
+    e.position.set(m ? 10 : 6, 0.4);
     c.addChild(e);
   }
   return c;
 }
-
-/**
- * Caixas: a incógnita é uma caixa de papelão fechada, na cor do sinal. Cantos retos, tampa com a fita
- * no meio, faixas de grau na lateral (como no Clássico) e o expoente escrito; sem laço. Mesmo quadro
- * e mesmas peças (corpo e tampa) da caixa do Clássico.
- */
-function carton(sign: Sign, degree: number, ghost: boolean, part: Part) {
-  const h = BOX / 2;
-  const k = color(sign);
-  const fill = ghost ? { color: k, alpha: 0.16 } : { color: k };
-  const line = ghost ? { width: 1.5, color: k, alpha: 0.95 } : { width: 1.5, color: 0x000000, alpha: 0.35 };
-  const white = (a: number) => ({ color: 0xffffff, alpha: ghost ? a * 0.55 : a });
-  const g = new Graphics();
-  const body = part !== "lid";
-  if (body) {
-    g.roundRect(-h + 2, -h + 3, BOX - 4, BOX - 4, 2)
-      .fill(fill)
-      .stroke(line);
-    for (let i = 0; i < Math.min(degree - 1, 3); i++) {
-      g.rect(-h + 5 + i * 5, -h + 2 + LID + 2, 3, BOX - LID - 7).fill(white(0.55));
-    }
-  }
-  if (part !== "body") {
-    // Tampa um pouco mais larga, com a emenda das abas e a fita por cima.
-    g.roundRect(-h, -h + 2, BOX, LID, 2)
-      .fill(ghost ? { color: k, alpha: 0.3 } : { color: k })
-      .roundRect(-h, -h + 2, BOX, LID, 2)
-      .fill({ color: 0x000000, alpha: ghost ? 0 : 0.22 })
-      .stroke(line)
-      .rect(-4, -h + 2, 8, LID)
-      .fill(white(0.5))
-      .moveTo(0, -h + 2)
-      .lineTo(0, -h + 2 + LID)
-      .stroke({ width: 1, color: 0x000000, alpha: ghost ? 0.15 : 0.3 });
-  }
-  const c = new Container();
-  c.addChild(g);
-  if (degree >= 2 && (ghost ? part !== "body" : body)) {
-    const e = new Text({
-      text: String(degree),
-      style: { fontFamily: theme.font, fontSize: ghost ? 10 : 12, fontWeight: "bold", fill: ghost ? k : 0xffffff },
-    });
-    e.anchor.set(1, 0);
-    e.position.set(h - 3, ghost ? -h + 2 : -h + 2 + LID);
-    c.addChild(e);
-  }
-  return c;
-}
-

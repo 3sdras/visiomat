@@ -1,6 +1,8 @@
 import { applyColors } from "./canvas/theme";
+import { styles } from "./styles.svelte";
 import {
   BUILT_IN,
+  STYLE_PALETTES,
   colorsOf,
   luminance,
   parsePalette,
@@ -61,9 +63,16 @@ class Palettes {
     return this.all.find((p) => p.id === this.#activeId) ?? BUILT_IN[0];
   }
 
-  /** Paleta à vista: a em edição ou a escolhida. */
+  /** Paleta à vista: a do estilo (Microscópio e Caixas têm cores fixas) ou, no Clássico, a em edição ou a escolhida. */
   get shown(): Palette {
+    if (styles.id !== "classic") return STYLE_PALETTES[styles.id];
     return this.draft ?? this.active;
+  }
+
+  /** O estilo mudou: as cores à vista também. */
+  restyle() {
+    this.draft = null;
+    this.apply();
   }
 
   use(id: string) {

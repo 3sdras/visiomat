@@ -8,7 +8,7 @@ import type { Detail, GlobArt } from "./art";
 import type { MotherSnapshot } from "./cellView";
 import { dashedRoundRect } from "./dash";
 import { BOX, PIE_R, cellLayout, dots, kindOf, type Slot } from "./layout";
-import { cellBody } from "./style";
+import { cellBody, skin } from "./style";
 import { theme } from "./theme";
 
 const GAP = 16;
@@ -73,6 +73,9 @@ export interface RestTarget {
   y: number;
 }
 
+/** Semente estável de um agrupamento da reação, pelo nome dele. */
+const seedOf = (key: string) => [...key].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7);
+
 class Frame {
   readonly g = new Graphics();
   readonly r: Rect & { a: number };
@@ -81,6 +84,8 @@ class Frame {
     private kind: "cell" | "group",
     rect: Rect,
     alpha: number,
+    /** Formato da membrana (Microscópio): o id da célula, quando há. */
+    private seed = 1,
   ) {
     this.r = { ...rect, a: alpha };
     this.draw();
@@ -90,7 +95,9 @@ class Frame {
     const { x, y, w, h, a } = this.r;
     this.g.clear();
     if (this.kind === "cell") {
-      cellBody(this.g, x, y, w, h, 14, { width: 2, color: theme.cellStroke }, false);
+      cellBody(this.g, x, y, w, h, 14, { width: 2, color: theme.cellStroke }, false, this.seed);
+    } else if (skin()) {
+      cellBody(this.g, x, y, w, h, 14, { width: 1.5, color: theme.groupStroke }, true, this.seed);
     } else {
       this.g.roundRect(x - w / 2, y - h / 2, w, h, 14);
       this.g.fill({ color: theme.cellFill, alpha: 0.5 }).beginPath();
@@ -153,6 +160,8 @@ export class Reaction {
   private frameLayer = new Container();
   private globLayer = new Container();
   private box = { w: 0, h: 0, dashed: true };
+  /** Formato da membrana da mãe (Microscópio). */
+  private seed = 1;
   /** Tamanho que a caixa terá ao fim do que já está na linha do tempo. */
   private size = { w: 0, h: 0 };
   private label: Pill;
@@ -219,6 +228,7 @@ export class Reaction {
     // Lupa e Juntar: a própria célula, de borda cheia e sem filho emoldurado.
     const solo = snap.solo === true;
     if (solo) this.box.dashed = false;
+    if (solo && snap.children[0]) this.seed = snap.children[0].id;
     this.label = pill(snap.label, resolution);
     // Lado de balança: a pílula é a da balança.
     this.label.c.visible = snap.label !== "";
@@ -231,7 +241,7 @@ export class Reaction {
       if (!dto) continue;
       if (!solo) {
         const rect = { x: child.x, y: child.y, w: child.width, h: child.height };
-        const frame = new Frame("cell", rect, 1);
+        const frame = new Frame("cell", rect, 1, child.id);
         this.frames.set(`c${child.id}`, frame);
         this.frameLayer.addChild(frame.g);
         const p = pill(child.label, resolution);
@@ -577,7 +587,7 @@ export class Reaction {
 
   private texture(id: number) {
     const [sign, degree] = [this.sign.get(id) ?? "pos", this.degree.get(id) ?? 0];
-    return this.art.get(sign, degree, this.detail, this.known, "whole", this.parts.get(id) ?? 1);
+    return this.art.get(sign, degree, this.detail, this.known, "whole", this.parts.get(id) ?? 1, id);
   }
 
   /** Tipo de cada item para o layout (`kindOf`): grau, ou −d para a peça de 1/d. */
@@ -901,7 +911,7 @@ export class Reaction {
       const rect = lay.rects.get(b.key)!;
       let f = this.frames.get(b.key);
       if (!f) {
-        f = new Frame(b.frame === "cell" ? "cell" : "group", rect, 0);
+        f = new Frame(b.frame === "cell" ? "cell" : "group", rect, 0, seedOf(b.key));
         this.frames.set(b.key, f);
         this.frameLayer.addChild(f.g);
       }
@@ -941,7 +951,7 @@ export class Reaction {
     if (!aside || !this.rest) return;
     const r = this.rest;
     const l = cellLayout(dots(aside.globs.length));
-    const frame = new Frame("cell", { x: r.x, y: r.y, w: l.width, h: l.height }, 0);
+    const frame = new Frame("cell", { x: r.x, y: r.y, w: l.width, h: l.height }, 0, seedOf("rest"));
     this.frameLayer.addChild(frame.g);
     this.tl.to(frame.r, { a: 1, duration: dur, onUpdate: frame.draw }, t);
     aside.globs.forEach((g, i) => {
@@ -953,7 +963,7 @@ export class Reaction {
 
   private drawBody = () => {
     const { w, h, dashed } = this.box;
-    cellBody(this.body.clear(), 0, 0, w, h, 16, { width: 2, color: theme.cellStroke }, dashed);
+    cellBody(this.body.clear(), 0, 0, w, h, 16, { width: 2, color: theme.cellStroke }, dashed, this.seed);
     this.label.c.position.set(0, h / 2 + 8 + this.label.h / 2);
     this.caption?.c.position.set(0, -h / 2 - 12 - this.caption.h / 2);
   };

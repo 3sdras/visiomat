@@ -31,7 +31,11 @@ export function dashedRoundRect(
   dash = 10,
   gap = 7,
 ) {
-  const pts = roundRectPoints(x, y, w, h, r);
+  dashedLine(g, roundRectPoints(x, y, w, h, r), dash, gap);
+}
+
+/** Acrescenta ao caminho de `g` os traços ao longo da polilinha `pts`; chame `stroke` depois. */
+export function dashedLine(g: Graphics, pts: [number, number][], dash = 10, gap = 7) {
   let drawing = true;
   let left = dash;
   g.moveTo(pts[0][0], pts[0][1]);
