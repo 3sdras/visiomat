@@ -1,6 +1,7 @@
 //! Oficina (ESPEC-v7): as listas do professor e a solução passo a passo de cada item.
 
 pub mod expand;
+pub mod expo;
 pub mod mono;
 pub mod node;
 pub mod poly;
@@ -37,6 +38,11 @@ const SOURCES: &[(&str, &str, &str)] = &[
         "04",
         include_str!("../../../data/oficina/04-lista.typ"),
         include_str!("../../../data/oficina/04-gabarito.typ"),
+    ),
+    (
+        "05",
+        include_str!("../../../data/oficina/05-lista.typ"),
+        include_str!("../../../data/oficina/05-gabarito.typ"),
     ),
 ];
 
@@ -113,6 +119,7 @@ pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, St
         "02" => mono::solve(it).map(|(_, steps)| steps),
         "03" => expand::solve(it).map(|(_, steps)| steps),
         "04" => vector::solve(it).map(|(_, steps)| steps),
+        "05" => expo::solve(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
 }
@@ -359,6 +366,60 @@ mod tests {
                         _ => String::new(),
                     };
                     println!("- {}{show}", s.say);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exponents_match_the_teachers_answers() {
+        let s = sheet("05");
+        assert_eq!(s.title, "Expoentes negativos e fracionários");
+        let key = raw_sheet(source("05"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = expo::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                let (got, steps) = expo::solve(it)
+                    .unwrap_or_else(|e| panic!("{}, {}) {}: {e}", level.name, letter(i), it.node.text()));
+                if got != want {
+                    bad.push(format!(
+                        "{}, {}) {}: {} ≠ {}",
+                        level.name,
+                        letter(i),
+                        it.node.text(),
+                        expo::answer_text(&got),
+                        expo::answer_text(&want)
+                    ));
+                }
+                assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                for st in &steps {
+                    let all = format!("{} {}", st.say, st.why.clone().unwrap_or_default());
+                    assert!(
+                        !all.contains('{') && !all.contains("  ") && !all.contains("+ −") && !all.contains(" ."),
+                        "{}, {}): {all}",
+                        level.name,
+                        letter(i)
+                    );
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    #[ignore]
+    fn dump_05() {
+        for (l, level) in sheet("05").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
+                for st in solution("05", l, i).unwrap() {
+                    let show = match &st.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", st.say);
                 }
             }
         }

@@ -143,7 +143,7 @@ fn already(n: &Node) -> String {
 
 // ---------- Números ----------
 
-fn q_node(q: Q) -> Node {
+pub(super) fn q_node(q: Q) -> Node {
     let m = Node::num(q.num.unsigned_abs());
     let m = if q.den == 1 {
         m
@@ -174,7 +174,7 @@ fn pow_q(q: Q, k: u32) -> Result<Q, String> {
 }
 
 /// `k`-ésima raiz inteira exata, por busca binária.
-fn iroot(n: u64, k: u32) -> Option<u64> {
+pub(super) fn iroot(n: u64, k: u32) -> Option<u64> {
     let (mut lo, mut hi) = (0u64, n.min(1 << 32) + 1);
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
@@ -391,7 +391,7 @@ fn coef_sum(g: &[Term]) -> Node {
 // ---------- Multiplicar ----------
 
 /// Os fatores separados pelos `·`; sem nenhum `·`, cada item é um fator.
-fn factors(items: &[Node], dots: &[bool]) -> Vec<Node> {
+pub(super) fn factors(items: &[Node], dots: &[bool]) -> Vec<Node> {
     if dots.iter().all(|d| !d) {
         return items.to_vec();
     }
@@ -407,7 +407,7 @@ fn factors(items: &[Node], dots: &[bool]) -> Vec<Node> {
     out
 }
 
-fn glue(mut v: Vec<Node>) -> Node {
+pub(super) fn glue(mut v: Vec<Node>) -> Node {
     if v.len() == 1 {
         return v.remove(0);
     }
