@@ -1,0 +1,15 @@
+// Copia as listas prontas da pasta do professor para o app (ESPEC-v7 §2).
+import { copyFileSync } from "node:fs";
+
+const FROM = "../disciplinas/Calculo-Matematica/listas/Listas - Visiomat";
+const TO = "src-tauri/data/oficina";
+/** Só os tópicos que o app já sabe resolver: [arquivo do professor, nome no app]. */
+const READY = [
+  ["01 - Jogo de sinais.typ", "01-lista.typ"],
+  ["01 - Gabarito.typ", "01-gabarito.typ"],
+];
+
+for (const [src, dst] of READY) {
+  copyFileSync(`${FROM}/${src}`, `${TO}/${dst}`);
+  console.log(`${src} → ${TO}/${dst}`);
+}

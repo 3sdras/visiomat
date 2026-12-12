@@ -1,7 +1,7 @@
-# Especificação — Visiomat v7 (M24–M26 Oficina) — RASCUNHO
+# Especificação — Visiomat v7 (M24–M26 Oficina)
 
 Delta sobre a v5. O que não está aqui continua valendo. As Lentes (ESPEC-v6) ficam para depois: viraram
-M27–M28. Os itens marcados **A decidir** esperam resposta antes de começar o M24.
+M27–M28.
 
 ## 1. O que muda
 - Um sexto botão de módulo, **Oficina**: as listas de exercícios do professor, por tópico, e a **solução passo a
@@ -87,8 +87,8 @@ M27–M28. Os itens marcados **A decidir** esperam resposta antes de começar o 
     por paridade, caso a caso.
   - `mono.rs`: `Monomial { coef: Q, exps: BTreeMap<char, Q> }`, simplificação e somas que não juntam.
   - `steps.rs`: os passos de cada solução (conta, frase, o que mudou, o porquê desenrolado).
-- Comandos: `oficina_topics()`, `oficina_item(topic, level, index)` → árvore,
-  `oficina_solution(topic, level, index)` → passos; M26: `oficina_open(path)`, `oficina_similar(..., seed)`.
+- Comandos: `oficina_sheets()` → as listas, com cada item em árvore; `oficina_solution(sheet, level, index)` →
+  passos; M26: `oficina_open(path)`, `oficina_similar(..., seed)`.
 - Testes:
   - os 208 itens são lidos e chegam às respostas do gabarito do professor, lido pelo mesmo leitor;
   - cada passo é uma igualdade verdadeira: o motor recalcula o valor antes e depois de cada passo (com valores

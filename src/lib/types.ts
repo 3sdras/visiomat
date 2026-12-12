@@ -189,3 +189,52 @@ export interface LessonDto {
   lesson: Lesson | null;
   error: string | null;
 }
+
+/** Oficina (ESPEC-v7): uma expressão das listas, como o Typst a desenha. */
+export type MathNode =
+  | { k: "num"; v: number }
+  | { k: "var"; v: string }
+  | { k: "neg"; e: MathNode }
+  | { k: "group"; e: MathNode }
+  /** `dots[i]`: `·` escrito antes de `items[i + 1]`. */
+  | { k: "mul"; items: MathNode[]; dots: boolean[] }
+  /** `ops[i]` ("+" ou "−") antes de `items[i + 1]`. */
+  | { k: "sum"; items: MathNode[]; ops: string[] }
+  | { k: "pow"; base: MathNode; exp: MathNode }
+  | { k: "frac"; num: MathNode; den: MathNode }
+  | { k: "root"; index: number; e: MathNode };
+
+export interface SheetItemDto {
+  node: MathNode;
+  cond: string;
+}
+
+export interface SheetDto {
+  id: string;
+  title: string;
+  intro: string;
+  levels: { name: string; items: SheetItemDto[] }[];
+}
+
+export interface Chip {
+  node: MathNode;
+  /** "+", "−", "0" ou "±"; null enquanto não foi decidido. */
+  sign: string | null;
+  mark: boolean;
+}
+
+export type Show =
+  | { k: "math"; node: MathNode }
+  | { k: "chips"; chips: Chip[] }
+  | { k: "answer"; text: string };
+
+export interface SolutionStep {
+  say: string;
+  show: Show | null;
+  why: string | null;
+}
+
+export interface SolutionDto {
+  steps: SolutionStep[] | null;
+  error: string | null;
+}

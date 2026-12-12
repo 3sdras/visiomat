@@ -133,8 +133,15 @@
 
 Pendente do M23: a balança do Mistério (com o `?`) ainda não foi conferida no Microscópio nem nas Caixas.
 
-- [ ] **M24 — Oficina:** sexto módulo, as listas Typst do professor por tópico e a solução passo a passo de cada
-  item, a pedido; leitor de Typst e Jogo de sinais (ESPEC-v7, rascunho).
+- [x] **M24 — Oficina:** sexto módulo, as listas Typst do professor por tópico e a solução passo a passo de cada
+  item, a pedido; leitor de Typst e Jogo de sinais (ESPEC-v7).
+
+## Critérios de aceite (M24)
+1. Oficina → Jogo de sinais: os 104 itens aparecem como no papel (expoentes, condições como "com n ∈ ℕ").
+2. Ver solução abre um passo por vez; Tudo abre o resto; trocar de item fecha a solução; ← → e Enter funcionam.
+3. A resposta de cada item bate com o gabarito do professor (teste); `−2²`, `0 · (−5)` e os itens com `n`
+   explicam a armadilha e a paridade, caso a caso quando depende de `n`.
+4. Voltar a um módulo da cena devolve a cena como estava.
 - [ ] **M25 — Monômios:** solução passo a passo dos monômios (ESPEC-v7 §3.2).
 - [ ] **M26 — Mais listas:** abrir lista `.typ` de fora e outro parecido gerado pelo Rust (ESPEC-v7 §5).
 - [ ] **M27 — Lentes:** jogo de classificação: criaturas feitas dos próprios glóbulos, lentes

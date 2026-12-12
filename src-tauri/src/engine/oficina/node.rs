@@ -1,0 +1,152 @@
+//! A árvore de uma expressão das listas (ESPEC-v7 §2): o que o Typst desenha, sem simplificar nada.
+
+use serde::Serialize;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "k", rename_all = "camelCase")]
+pub enum Node {
+    Num {
+        v: u64,
+    },
+    /// Uma letra.
+    Var {
+        v: char,
+    },
+    /// O menos da frente: `-2^2` é `−(2²)`.
+    Neg {
+        e: Box<Node>,
+    },
+    /// Parênteses escritos.
+    Group {
+        e: Box<Node>,
+    },
+    /// `dots[i]`: há um `·` escrito antes de `items[i + 1]`; sem ele, os fatores ficam colados (`5a²b`).
+    Mul {
+        items: Vec<Node>,
+        dots: Vec<bool>,
+    },
+    /// `ops[i]` ("+" ou "−") fica antes de `items[i + 1]`.
+    Sum {
+        items: Vec<Node>,
+        ops: Vec<String>,
+    },
+    Pow {
+        base: Box<Node>,
+        exp: Box<Node>,
+    },
+    Frac {
+        num: Box<Node>,
+        den: Box<Node>,
+    },
+    /// `index`: 2 é a raiz quadrada.
+    Root {
+        index: u32,
+        e: Box<Node>,
+    },
+}
+
+impl Node {
+    pub fn num(v: u64) -> Node {
+        Node::Num { v }
+    }
+
+    pub fn minus(e: Node) -> Node {
+        Node::Neg { e: Box::new(e) }
+    }
+
+    /// Sem os parênteses de fora.
+    pub fn inner(&self) -> &Node {
+        match self {
+            Node::Group { e } => e.inner(),
+            n => n,
+        }
+    }
+
+    pub fn has_var(&self, c: char) -> bool {
+        match self {
+            Node::Num { .. } => false,
+            Node::Var { v } => *v == c,
+            Node::Neg { e } | Node::Group { e } | Node::Root { e, .. } => e.has_var(c),
+            Node::Mul { items, .. } | Node::Sum { items, .. } => items.iter().any(|i| i.has_var(c)),
+            Node::Pow { base, exp } => base.has_var(c) || exp.has_var(c),
+            Node::Frac { num, den } => num.has_var(c) || den.has_var(c),
+        }
+    }
+
+    /// Texto corrido, para as frases dos passos: `(−2)³`, `(−ab)³`, `2n + 1`.
+    pub fn text(&self) -> String {
+        match self {
+            Node::Num { v } => v.to_string(),
+            Node::Var { v } => v.to_string(),
+            Node::Neg { e } => format!("−{}", e.text()),
+            Node::Group { e } => format!("({})", e.text()),
+            Node::Mul { items, dots } => {
+                let mut s = items[0].text();
+                for (i, item) in items[1..].iter().enumerate() {
+                    if dots[i] {
+                        s.push_str(" · ");
+                    }
+                    s.push_str(&item.text());
+                }
+                s
+            }
+            Node::Sum { items, ops } => {
+                let mut s = items[0].text();
+                for (op, item) in ops.iter().zip(&items[1..]) {
+                    s.push_str(&format!(" {op} {}", item.text()));
+                }
+                s
+            }
+            Node::Pow { base, exp } => {
+                let e = exp.text();
+                match e
+                    .replace(' ', "")
+                    .chars()
+                    .map(superscript)
+                    .collect::<Option<String>>()
+                {
+                    Some(sup) => format!("{}{sup}", base.text()),
+                    None => format!("{}^({e})", base.text()),
+                }
+            }
+            Node::Frac { num, den } => format!("{}/{}", wrap(num), wrap(den)),
+            Node::Root { index, e } => {
+                let sign = match index {
+                    2 => "√".to_string(),
+                    3 => "∛".to_string(),
+                    4 => "∜".to_string(),
+                    k => format!("{k}√"),
+                };
+                format!("{sign}({})", e.text())
+            }
+        }
+    }
+}
+
+fn wrap(n: &Node) -> String {
+    match n {
+        Node::Num { .. } | Node::Var { .. } | Node::Group { .. } | Node::Pow { .. } => n.text(),
+        _ => format!("({})", n.text()),
+    }
+}
+
+fn superscript(c: char) -> Option<char> {
+    Some(match c {
+        '0' => '⁰',
+        '1' => '¹',
+        '2' => '²',
+        '3' => '³',
+        '4' => '⁴',
+        '5' => '⁵',
+        '6' => '⁶',
+        '7' => '⁷',
+        '8' => '⁸',
+        '9' => '⁹',
+        '+' => '⁺',
+        '−' => '⁻',
+        '(' => '⁽',
+        ')' => '⁾',
+        'n' => 'ⁿ',
+        _ => return None,
+    })
+}

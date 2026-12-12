@@ -8,6 +8,8 @@
   import { nextStep, prevStep } from "$lib/lessons";
   import Canvas from "$lib/components/Canvas.svelte";
   import Lesson from "$lib/components/Lesson.svelte";
+  import Oficina from "$lib/components/Oficina.svelte";
+  import { oficina } from "$lib/oficina.svelte";
   import Panel from "$lib/components/Panel.svelte";
   import StatusBar from "$lib/components/StatusBar.svelte";
   import Toolbar from "$lib/components/Toolbar.svelte";
@@ -34,6 +36,17 @@
     const t = e.target;
     if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement) return;
     const k = e.key;
+    // Oficina (ESPEC-v7): ← → trocam de item; Enter abre o próximo passo; Esc esconde a solução.
+    if (oficina.on) {
+      if (e.metaKey || e.ctrlKey) return;
+      if (k === "ArrowLeft") oficina.move(-1);
+      else if (k === "ArrowRight") oficina.move(1);
+      else if (k === "Enter" || k === " ") void oficina.next();
+      else if (k === "Escape") oficina.hide();
+      else return;
+      e.preventDefault();
+      return;
+    }
     // Modo Por quê? (ESPEC-v4 §2): só avançar e voltar.
     if (app.why) {
       if (e.metaKey || e.ctrlKey) return;
@@ -83,11 +96,13 @@
   <!-- A cena fica montada por baixo da aula: voltar a ela não recria nada. -->
   <div class="main">
     <Canvas {view} {isolation} />
-    {#if app.why}
+    {#if oficina.on}
+      <div class="over"><Oficina /></div>
+    {:else if app.why}
       <div class="over"><Lesson /></div>
     {/if}
   </div>
-  {#if !app.why}
+  {#if !app.why && !oficina.on}
     <Panel {view} {assembly} />
   {/if}
   <StatusBar {assembly} />

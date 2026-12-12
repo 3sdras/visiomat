@@ -1,0 +1,415 @@
+//! Leitor do pedaço de Typst que as listas usam (ESPEC-v7 §2).
+
+use super::node::Node;
+
+/// Condição escrita depois do item: `, com $n$ par`, `$n in NN$`…
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cond {
+    None,
+    Even,
+    Odd,
+    /// `n ∈ ℕ` ou `n ∈ ℤ`: os dois casos.
+    Any,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub node: Node,
+    pub cond: Cond,
+    /// A condição como aparece na tela: "com n par", "com n ∈ ℕ".
+    pub cond_text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Level<T> {
+    pub name: String,
+    pub items: Vec<T>,
+}
+
+/// Uma lista: título, frase de abertura e as partes. `T` é o item lido (lista) ou o texto cru (gabarito).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sheet<T> {
+    pub title: String,
+    pub intro: String,
+    pub levels: Vec<Level<T>>,
+}
+
+/// As partes e os itens crus (`+ ...`) de um arquivo de lista ou de gabarito.
+pub fn raw_sheet(src: &str) -> Sheet<String> {
+    let mut sheet = Sheet {
+        title: String::new(),
+        intro: String::new(),
+        levels: Vec::new(),
+    };
+    for line in src.lines() {
+        let t = line.trim();
+        if let Some(title) = t.strip_prefix("= ") {
+            sheet.title = title.trim().to_string();
+        } else if t.len() > 2 && t.starts_with('*') && t.ends_with('*') {
+            sheet.levels.push(Level {
+                name: t.trim_matches('*').to_string(),
+                items: Vec::new(),
+            });
+        } else if let Some(item) = t.strip_prefix("+ ") {
+            if let Some(level) = sheet.levels.last_mut() {
+                level.items.push(item.trim().to_string());
+            }
+        } else if !sheet.title.is_empty()
+            && sheet.intro.is_empty()
+            && sheet.levels.is_empty()
+            && !t.is_empty()
+            && !t.starts_with('#')
+        {
+            sheet.intro = t.to_string();
+        }
+    }
+    sheet
+}
+
+/// Lê uma lista inteira; o primeiro item que não der para ler vira erro, com a parte e a letra.
+pub fn sheet(src: &str) -> Result<Sheet<Item>, String> {
+    let raw = raw_sheet(src);
+    let mut levels = Vec::new();
+    for level in raw.levels {
+        let mut items = Vec::new();
+        for (i, s) in level.items.iter().enumerate() {
+            let it = item(s).map_err(|e| format!("{}, {}): {e}", level.name, letter(i)))?;
+            items.push(it);
+        }
+        levels.push(Level {
+            name: level.name,
+            items,
+        });
+    }
+    Ok(Sheet {
+        title: raw.title,
+        intro: raw.intro,
+        levels,
+    })
+}
+
+pub fn letter(i: usize) -> char {
+    (b'a' + i as u8) as char
+}
+
+/// Um item: `$...$` e o que vier depois (a condição).
+pub fn item(s: &str) -> Result<Item, String> {
+    let start = s.find('$').ok_or("item sem $")?;
+    let len = s[start + 1..].find('$').ok_or("item sem o $ do fim")?;
+    let node = expr(&s[start + 1..start + 1 + len])?;
+    let rest = &s[start + len + 2..];
+    let cond = if rest.contains("ímpar") {
+        Cond::Odd
+    } else if rest.contains("par") {
+        Cond::Even
+    } else if rest.contains("NN") || rest.contains("ZZ") {
+        Cond::Any
+    } else {
+        Cond::None
+    };
+    let cond_text = rest
+        .replace('$', "")
+        .replace("in NN", "∈ ℕ")
+        .replace("in ZZ", "∈ ℤ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_start_matches(',')
+        .trim()
+        .to_string();
+    Ok(Item {
+        node,
+        cond,
+        cond_text,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Tok {
+    Num(u64),
+    Word(String),
+    Sym(char),
+}
+
+fn tokens(s: &str) -> Result<Vec<Tok>, String> {
+    let cs: Vec<char> = s.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        if c.is_whitespace() {
+            i += 1;
+        } else if c.is_ascii_digit() {
+            let mut v: u64 = 0;
+            while i < cs.len() && cs[i].is_ascii_digit() {
+                v = v
+                    .checked_mul(10)
+                    .and_then(|v| v.checked_add(cs[i].to_digit(10).unwrap_or(0) as u64))
+                    .ok_or("número grande demais")?;
+                i += 1;
+            }
+            out.push(Tok::Num(v));
+        } else if c.is_alphabetic() {
+            let mut w = String::new();
+            while i < cs.len() && cs[i].is_alphabetic() {
+                w.push(cs[i]);
+                i += 1;
+            }
+            out.push(Tok::Word(w));
+        } else if "()^-+/,".contains(c) {
+            out.push(Tok::Sym(c));
+            i += 1;
+        } else {
+            return Err(format!("não sei ler '{c}'"));
+        }
+    }
+    Ok(out)
+}
+
+/// Uma expressão em Typst, como o Typst a desenha: `a dot b/c` é `a · (b/c)`; `-2^2` é `−(2²)`.
+pub fn expr(s: &str) -> Result<Node, String> {
+    let mut p = Parser {
+        toks: tokens(s)?,
+        at: 0,
+    };
+    let n = p.sum()?;
+    match p.peek() {
+        None => Ok(n),
+        Some(t) => Err(format!("sobrou {t:?}")),
+    }
+}
+
+struct Parser {
+    toks: Vec<Tok>,
+    at: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Tok> {
+        self.toks.get(self.at)
+    }
+
+    fn next(&mut self) -> Option<Tok> {
+        let t = self.toks.get(self.at).cloned();
+        self.at += 1;
+        t
+    }
+
+    fn sym(&self, c: char) -> bool {
+        self.peek() == Some(&Tok::Sym(c))
+    }
+
+    fn expect(&mut self, c: char) -> Result<(), String> {
+        if self.sym(c) {
+            self.at += 1;
+            Ok(())
+        } else {
+            Err(format!("faltou '{c}'"))
+        }
+    }
+
+    fn sum(&mut self) -> Result<Node, String> {
+        let mut items = vec![self.term()?];
+        let mut ops = Vec::new();
+        while self.sym('+') || self.sym('-') {
+            let plus = self.sym('+');
+            self.at += 1;
+            ops.push(if plus { "+" } else { "−" }.to_string());
+            items.push(self.term()?);
+        }
+        Ok(if ops.is_empty() {
+            items.remove(0)
+        } else {
+            Node::Sum { items, ops }
+        })
+    }
+
+    /// O menos da frente vale para o produto inteiro que vem depois.
+    fn term(&mut self) -> Result<Node, String> {
+        if self.sym('-') {
+            self.at += 1;
+            return Ok(Node::minus(self.term()?));
+        }
+        self.product()
+    }
+
+    fn starts_factor(&self) -> bool {
+        match self.peek() {
+            Some(Tok::Num(_)) | Some(Tok::Sym('(')) => true,
+            Some(Tok::Word(w)) => w != "dot",
+            _ => false,
+        }
+    }
+
+    fn product(&mut self) -> Result<Node, String> {
+        let mut items = vec![self.factor()?];
+        let mut dots = Vec::new();
+        loop {
+            if self.peek() == Some(&Tok::Word("dot".into())) {
+                self.at += 1;
+                dots.push(true);
+            } else if self.starts_factor() {
+                dots.push(false);
+            } else {
+                break;
+            }
+            items.push(self.factor()?);
+        }
+        Ok(if dots.is_empty() {
+            items.remove(0)
+        } else {
+            Node::Mul { items, dots }
+        })
+    }
+
+    /// A fração pega o que está colado à barra, dos dois lados; os parênteses em volta somem.
+    fn factor(&mut self) -> Result<Node, String> {
+        let a = self.power()?;
+        if !self.sym('/') {
+            return Ok(a);
+        }
+        self.at += 1;
+        let b = self.power()?;
+        Ok(Node::Frac {
+            num: Box::new(unwrap(a)),
+            den: Box::new(unwrap(b)),
+        })
+    }
+
+    fn power(&mut self) -> Result<Node, String> {
+        let base = self.primary()?;
+        if !self.sym('^') {
+            return Ok(base);
+        }
+        self.at += 1;
+        let exp = match self.next() {
+            Some(Tok::Num(v)) => Node::num(v),
+            Some(Tok::Word(w)) => var(&w)?,
+            Some(Tok::Sym('(')) => {
+                let e = self.sum()?;
+                self.expect(')')?;
+                e
+            }
+            t => return Err(format!("expoente estranho: {t:?}")),
+        };
+        Ok(Node::Pow {
+            base: Box::new(base),
+            exp: Box::new(exp),
+        })
+    }
+
+    fn primary(&mut self) -> Result<Node, String> {
+        match self.next() {
+            Some(Tok::Num(v)) => Ok(Node::num(v)),
+            Some(Tok::Sym('(')) => {
+                let e = self.sum()?;
+                self.expect(')')?;
+                Ok(Node::Group { e: Box::new(e) })
+            }
+            Some(Tok::Word(w)) => match w.as_str() {
+                "sqrt" | "destaque" => {
+                    self.expect('(')?;
+                    let e = self.sum()?;
+                    self.expect(')')?;
+                    Ok(if w == "sqrt" {
+                        Node::Root {
+                            index: 2,
+                            e: Box::new(e),
+                        }
+                    } else {
+                        e
+                    })
+                }
+                "root" => {
+                    self.expect('(')?;
+                    let index = match self.next() {
+                        Some(Tok::Num(k)) if (2..=9).contains(&k) => k as u32,
+                        _ => return Err("índice da raiz estranho".into()),
+                    };
+                    self.expect(',')?;
+                    let e = self.sum()?;
+                    self.expect(')')?;
+                    Ok(Node::Root {
+                        index,
+                        e: Box::new(e),
+                    })
+                }
+                _ => var(&w),
+            },
+            t => Err(format!("esperava um número, uma letra ou '(': {t:?}")),
+        }
+    }
+}
+
+fn var(w: &str) -> Result<Node, String> {
+    let mut cs = w.chars();
+    match (cs.next(), cs.next()) {
+        (Some(v), None) => Ok(Node::Var { v }),
+        _ => Err(format!("não sei ler '{w}'")),
+    }
+}
+
+fn unwrap(n: Node) -> Node {
+    match n {
+        Node::Group { e } => *e,
+        n => n,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minus_in_front_takes_the_whole_power() {
+        assert_eq!(expr("-2^2").unwrap().text(), "−2²");
+        assert!(matches!(expr("-2^2").unwrap(), Node::Neg { .. }));
+        assert!(matches!(expr("(-2)^2").unwrap(), Node::Pow { .. }));
+    }
+
+    #[test]
+    fn products_keep_how_they_were_written() {
+        assert_eq!(expr("(-3) dot 5").unwrap().text(), "(−3) · 5");
+        assert_eq!(expr("-5a^2b").unwrap().text(), "−5a²b");
+        assert_eq!(
+            expr("(-r)^(2 n + 1) dot s^(3 n)").unwrap().text(),
+            "(−r)²ⁿ⁺¹ · s³ⁿ"
+        );
+        assert_eq!(
+            expr("(-1)^(n^2 + n + 1)").unwrap().text(),
+            "(−1)^(n² + n + 1)"
+        );
+    }
+
+    #[test]
+    fn fractions_follow_typst() {
+        // `a dot b/c` é `a · (b/c)`; os parênteses dos lados da barra somem.
+        assert_eq!(
+            expr("18m^4 dot n^3/(-6m^2n)").unwrap().text(),
+            "18m⁴ · n³/(−6m²n)"
+        );
+        assert_eq!(
+            expr("destaque((12x^3)/(3x))").unwrap().text(),
+            "(12x³)/(3x)"
+        );
+        assert_eq!(expr("root(3, -8a^6b^3)").unwrap().text(), "∛(−8a⁶b³)");
+        assert_eq!(expr("7a^2 - (-3a^2)").unwrap().text(), "7a² − (−3a²)");
+    }
+
+    #[test]
+    fn conditions_are_read() {
+        let i = item("$(-x)^n$, com $x > 0$ e $n$ ímpar").unwrap();
+        assert_eq!(i.cond, Cond::Odd);
+        assert_eq!(i.cond_text, "com x > 0 e n ímpar");
+        assert_eq!(item("$(-1)^n$, com $n$ par").unwrap().cond, Cond::Even);
+        let i = item("$(-a)^(2 n)$, com  $n in NN$").unwrap();
+        assert_eq!((i.cond, i.cond_text.as_str()), (Cond::Any, "com n ∈ ℕ"));
+        assert_eq!(item("$x^2 dot x$").unwrap().cond, Cond::None);
+    }
+
+    #[test]
+    fn unknown_words_are_refused() {
+        assert!(expr("ab").is_err());
+        assert!(expr("2 % 3").is_err());
+    }
+}

@@ -36,6 +36,8 @@ pub fn run() {
             commands::simplify,
             commands::open_cell,
             commands::lesson,
+            commands::oficina_sheets,
+            commands::oficina_solution,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

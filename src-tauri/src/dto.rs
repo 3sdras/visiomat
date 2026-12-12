@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
 use crate::engine::lesson::{Frac, Lesson, Topic};
+use crate::engine::oficina::node::Node;
+use crate::engine::oficina::{Step, Topic as Sheet};
 use crate::engine::ops::Module;
 use crate::engine::scene::{Equation, Game, Known, Level, Opened, Scene, Status, Verdict};
 use crate::engine::script::Script;
@@ -430,5 +432,60 @@ pub fn frac([n, d]: [u32; 2]) -> Frac {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct LessonDto {
     pub lesson: Option<Lesson>,
+    pub error: Option<String>,
+}
+
+/// Oficina (ESPEC-v7): as listas, com cada item já lido em árvore.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SheetDto {
+    pub id: String,
+    pub title: String,
+    pub intro: String,
+    pub levels: Vec<SheetLevelDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SheetLevelDto {
+    pub name: String,
+    pub items: Vec<SheetItemDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SheetItemDto {
+    pub node: Node,
+    /// "com n par", "com n ∈ ℕ"; vazio se não houver.
+    pub cond: String,
+}
+
+impl From<&Sheet> for SheetDto {
+    fn from(t: &Sheet) -> SheetDto {
+        SheetDto {
+            id: t.id.to_string(),
+            title: t.sheet.title.clone(),
+            intro: t.sheet.intro.clone(),
+            levels: t
+                .sheet
+                .levels
+                .iter()
+                .map(|l| SheetLevelDto {
+                    name: l.name.clone(),
+                    items: l
+                        .items
+                        .iter()
+                        .map(|i| SheetItemDto {
+                            node: i.node.clone(),
+                            cond: i.cond_text.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A solução passo a passo, ou o erro para a barra de status.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SolutionDto {
+    pub steps: Option<Vec<Step>>,
     pub error: Option<String>,
 }

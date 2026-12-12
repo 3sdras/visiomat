@@ -1,0 +1,200 @@
+//! Oficina (ESPEC-v7): as listas do professor e a solução passo a passo de cada item.
+
+pub mod node;
+pub mod sign;
+pub mod typst;
+
+use std::sync::OnceLock;
+
+use serde::Serialize;
+
+use node::Node;
+use typst::{Item, Sheet};
+
+/// As listas que o app já sabe resolver, copiadas por `npm run listas` (ESPEC-v7 §2).
+const SOURCES: &[(&str, &str, &str)] = &[(
+    "01",
+    include_str!("../../../data/oficina/01-lista.typ"),
+    include_str!("../../../data/oficina/01-gabarito.typ"),
+)];
+
+/// Um passo da solução: a frase, o que mostrar e, se houver, o porquê desenrolado.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Step {
+    pub say: String,
+    pub show: Option<Show>,
+    pub why: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "k", rename_all = "camelCase")]
+pub enum Show {
+    Math {
+        node: Node,
+    },
+    /// Os fatores lado a lado; `mark` destaca o que este passo decidiu.
+    Chips {
+        chips: Vec<Chip>,
+    },
+    Answer {
+        text: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Chip {
+    pub node: Node,
+    /// "+", "−", "0" ou "±" (depende de n); nada enquanto não foi decidido.
+    pub sign: Option<String>,
+    pub mark: bool,
+}
+
+pub struct Topic {
+    pub id: &'static str,
+    pub sheet: Sheet<Item>,
+}
+
+/// As listas lidas; uma lista que não der para ler fica de fora (o teste não deixa isso acontecer).
+pub fn topics() -> &'static [Topic] {
+    static TOPICS: OnceLock<Vec<Topic>> = OnceLock::new();
+    TOPICS.get_or_init(|| {
+        SOURCES
+            .iter()
+            .filter_map(|(id, list, _)| typst::sheet(list).ok().map(|sheet| Topic { id, sheet }))
+            .collect()
+    })
+}
+
+fn item(topic: &str, level: usize, index: usize) -> Result<&'static Item, String> {
+    topics()
+        .iter()
+        .find(|t| t.id == topic)
+        .and_then(|t| t.sheet.levels.get(level))
+        .and_then(|l| l.items.get(index))
+        .ok_or_else(|| "esse item não existe".to_string())
+}
+
+pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, String> {
+    sign::solution(item(topic, level, index)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sign::{Answer, Sign};
+    use typst::{letter, raw_sheet};
+
+    fn sheet01() -> &'static Sheet<Item> {
+        &topics()[0].sheet
+    }
+
+    #[test]
+    fn every_list_is_read() {
+        for (id, list, _) in SOURCES {
+            let s = typst::sheet(list).unwrap_or_else(|e| panic!("lista {id}: {e}"));
+            assert_eq!(s.levels.len(), 4);
+            assert!(s.levels.iter().all(|l| l.items.len() == 26));
+        }
+        assert_eq!(sheet01().title, "Jogo de sinais");
+        assert!(sheet01().intro.starts_with("Determine o sinal"));
+        let names: Vec<&str> = sheet01().levels.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["Diagnóstico", "Fixação", "Atenção", "Avaliação"]);
+    }
+
+    #[test]
+    fn signs_match_the_teachers_answers() {
+        let key = raw_sheet(SOURCES[0].2);
+        for (l, level) in sheet01().levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = sign::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|| panic!("gabarito {}, {}) ilegível", level.name, letter(i)));
+                let got = sign::answer(it)
+                    .unwrap_or_else(|e| panic!("{}, {}): {e}", level.name, letter(i)));
+                assert_eq!(
+                    got,
+                    want,
+                    "{}, {}) {}",
+                    level.name,
+                    letter(i),
+                    it.node.text()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_solution_ends_in_its_answer() {
+        for (l, level) in sheet01().levels.iter().enumerate() {
+            for i in 0..level.items.len() {
+                let steps = solution("01", l, i).unwrap();
+                let it = &level.items[i];
+                assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                let want = sign::answer(it).unwrap().text();
+                assert_eq!(
+                    steps.last().unwrap().show,
+                    Some(Show::Answer { text: want })
+                );
+                for s in &steps {
+                    let all = format!("{} {}", s.say, s.why.clone().unwrap_or_default());
+                    assert!(
+                        !all.contains('{') && !all.contains("  "),
+                        "{}, {}): {all}",
+                        level.name,
+                        letter(i)
+                    );
+                }
+            }
+        }
+    }
+
+    fn says(l: usize, i: usize) -> String {
+        solution("01", l, i)
+            .unwrap()
+            .iter()
+            .map(|s| s.say.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn traps_are_explained() {
+        // Atenção a) −2²: o expoente pega só o 2.
+        assert!(says(2, 0).contains("O expoente de 2² pega só o 2"));
+        // Atenção f) 0 · (−8) · (−2).
+        assert!(says(2, 5).contains("Um fator é zero: 0."));
+        // Avaliação l) (−1)^(n² + n + 1): caso a caso, ímpar nos dois.
+        assert!(says(3, 11).contains("Nos dois casos, ímpar."));
+        // Avaliação s): depende de n de propósito.
+        assert!(says(3, 18).contains("Resposta: depende de n."));
+        assert_eq!(
+            sign::answer(&sheet01().levels[3].items[18]).unwrap(),
+            Answer::ByParity {
+                even: Sign::Pos,
+                odd: Sign::Neg
+            }
+        );
+    }
+
+    /// `cargo test dump_01 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_01() {
+        for (l, level) in sheet01().levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!(
+                    "\n## {} {}) {}  {}",
+                    level.name,
+                    letter(i),
+                    it.node.text(),
+                    it.cond_text
+                );
+                for s in solution("01", l, i).unwrap() {
+                    println!("- {}", s.say);
+                    if let Some(w) = s.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
+    }
+}

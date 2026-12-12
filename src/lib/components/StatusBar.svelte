@@ -4,6 +4,7 @@
   import Colors from "./Colors.svelte";
   import Style from "./Style.svelte";
   import { styles } from "$lib/styles.svelte";
+  import { oficina } from "$lib/oficina.svelte";
 
   let { assembly }: { assembly: Assembly } = $props();
 
@@ -26,7 +27,7 @@
   {#if app.checkTarget && !app.error}
     <button title="Substituir x nos lados originais da balança" onclick={() => assembly.check()}>Conferir</button>
   {/if}
-  {#if !app.why}
+  {#if !app.why && !oficina.on}
   <div class="speed" role="group" aria-label="Velocidade">
     <span class="label">Velocidade</span>
     {#each speeds as { speed, label, title } (speed)}

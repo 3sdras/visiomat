@@ -1,3 +1,4 @@
+import { oficina } from "./oficina.svelte";
 import type { CellDto, EquationDto, Lesson, Level, Module, OpenedDto, OpName, SceneDto, StatusDto, Topic } from "./types";
 
 export type Tool = "select" | "zoom";
@@ -159,6 +160,11 @@ class AppState {
   });
   status = $derived.by((): UiStatus => {
     if (this.error) return this.error;
+    if (oficina.on) {
+      if (oficina.error) return { level: "error", message: oficina.error };
+      const where = oficina.current ? `${oficina.current.title}, ${oficina.letter})` : "Oficina";
+      return { level: "info", message: `${where} — ← → troca de item; Enter abre o próximo passo; Esc esconde` };
+    }
     if (this.why) {
       if (!this.lesson) return { level: "info", message: "Escolha um tema e os números, depois clique em Começar" };
       const last = this.lessonStep === this.lesson.steps.length - 1;

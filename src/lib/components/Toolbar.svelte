@@ -3,6 +3,8 @@
   import type { SceneView } from "$lib/canvas/view";
   import { OP_SYMBOL, app } from "$lib/state.svelte";
   import { startLesson } from "$lib/lessons";
+  import { oficina } from "$lib/oficina.svelte";
+  import OficinaSide from "./OficinaSide.svelte";
   import type { Module, OpName, Topic } from "$lib/types";
 
   let { view, assembly }: { view: SceneView; assembly: Assembly } = $props();
@@ -46,12 +48,20 @@
 
   function chooseModule(module: Module) {
     app.why = false;
+    oficina.on = false;
     app.error = null;
     assembly.setModule(module);
   }
 
   function chooseWhy() {
     app.why = true;
+    oficina.on = false;
+    app.error = null;
+  }
+
+  function chooseOficina() {
+    oficina.on = true;
+    app.why = false;
     app.error = null;
   }
 
@@ -85,8 +95,8 @@
     {#each modules as { module, label } (module)}
       <button
         title="Módulo {label}"
-        class:active={!app.why && app.scene.module === module}
-        aria-pressed={!app.why && app.scene.module === module}
+        class:active={!app.why && !oficina.on && app.scene.module === module}
+        aria-pressed={!app.why && !oficina.on && app.scene.module === module}
         disabled={app.locked}
         onclick={() => chooseModule(module)}>{label}</button
       >
@@ -94,10 +104,17 @@
     <button
       class="why"
       title="Por quê? Aulas sobre dúvidas que sempre aparecem"
-      class:active={app.why}
-      aria-pressed={app.why}
+      class:active={app.why && !oficina.on}
+      aria-pressed={app.why && !oficina.on}
       disabled={app.locked}
       onclick={chooseWhy}>Por quê?</button
+    >
+    <button
+      title="Oficina: listas de exercícios por tópico, com a solução passo a passo"
+      class:active={oficina.on}
+      aria-pressed={oficina.on}
+      disabled={app.locked}
+      onclick={chooseOficina}>Oficina</button
     >
   </div>
 
@@ -116,7 +133,10 @@
     </div>
   {/snippet}
 
-  {#if app.why}
+  {#if oficina.on}
+    <hr />
+    <OficinaSide />
+  {:else if app.why}
     <hr />
     <h2>Tema</h2>
     <div class="topics">
@@ -453,14 +473,11 @@
     gap: 6px;
   }
   /* Sem padding: numa janela baixa a barra de rolagem estreita a barra e não pode cortar o nome. */
-  /* Cinco módulos em três linhas: mais baixos, para a barra do Frações caber em 1280×800. */
+  /* Seis módulos em três linhas: mais baixos, para a barra do Frações caber em 1280×800. */
   .modules button {
     height: 28px;
     padding: 0;
     font-size: 13px;
-  }
-  .modules .why {
-    grid-column: span 2;
   }
   .topics {
     display: grid;

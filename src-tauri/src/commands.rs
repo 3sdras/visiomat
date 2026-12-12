@@ -7,7 +7,7 @@ use tauri::State;
 
 use crate::dto::{
     EvalDto, GuessDto, LessonDto, LevelDto, ModuleDto, OpDto, OpenDto, ReactionDto, SceneDto,
-    StatusDto, TopicDto, frac,
+    SheetDto, SolutionDto, StatusDto, TopicDto, frac,
 };
 use crate::engine::cell::CellId;
 use crate::engine::ops::Module;
@@ -203,6 +203,27 @@ pub fn create_cell(
     parts: Option<u8>,
 ) -> SceneDto {
     with_scene(state, |s| s.create_pieces(value, parts.unwrap_or(1), x, y))
+}
+
+/// Oficina (ESPEC-v7): as listas que o app sabe resolver.
+#[tauri::command]
+pub fn oficina_sheets() -> Vec<SheetDto> {
+    crate::engine::oficina::topics().iter().map(SheetDto::from).collect()
+}
+
+/// A solução passo a passo de um item; não toca nas cenas.
+#[tauri::command]
+pub fn oficina_solution(sheet: String, level: usize, index: usize) -> SolutionDto {
+    match crate::engine::oficina::solution(&sheet, level, index) {
+        Ok(steps) => SolutionDto {
+            steps: Some(steps),
+            error: None,
+        },
+        Err(e) => SolutionDto {
+            steps: None,
+            error: Some(e),
+        },
+    }
 }
 
 /// Modo Por quê? (ESPEC-v4): a aula de um tema; não toca nas cenas.

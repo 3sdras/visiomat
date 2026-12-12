@@ -7,6 +7,7 @@ mod group_tests;
 pub mod cell;
 pub mod expr;
 pub mod lesson;
+pub mod oficina;
 pub mod ops;
 pub mod poly;
 pub mod q;

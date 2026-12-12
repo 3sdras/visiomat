@@ -1,5 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EvalDto, GuessDto, LessonDto, Module, OpenDto, OpName, SceneDto, Topic } from "./types";
+import type {
+  EvalDto,
+  GuessDto,
+  LessonDto,
+  Module,
+  OpenDto,
+  OpName,
+  SceneDto,
+  SheetDto,
+  SolutionDto,
+  Topic,
+} from "./types";
 
 export const setModule = (module: Module) => invoke<SceneDto>("set_module", { module });
 
@@ -65,3 +76,9 @@ export const openCell = (path: number[]) => invoke<OpenDto>("open_cell", { path 
 /** Modo Por quê? (ESPEC-v4): `a` e `b` são `[numerador, denominador]`. */
 export const lesson = (topic: Topic, a: [number, number], b: [number, number]) =>
   invoke<LessonDto>("lesson", { topic, a, b });
+
+/** Oficina (ESPEC-v7): as listas e a solução passo a passo de um item. */
+export const oficinaSheets = () => invoke<SheetDto[]>("oficina_sheets");
+
+export const oficinaSolution = (sheet: string, level: number, index: number) =>
+  invoke<SolutionDto>("oficina_solution", { sheet, level, index });
