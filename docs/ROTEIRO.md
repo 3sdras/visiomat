@@ -133,11 +133,10 @@
 
 Pendente do M23: a balança do Mistério (com o `?`) ainda não foi conferida no Microscópio nem nas Caixas.
 
-- [ ] **M24 — Oficina:** sexto módulo, listas de exercícios por tópico (as listas Typst do professor); leitor de
-  Typst, Jogo de sinais com os botões + − 0, veredito do Rust, escada de ajuda e progresso (ESPEC-v7, rascunho).
-- [ ] **M25 — Monômios:** montador (sinal, número, expoente de cada letra), veredito por peça e trilhos de ajuda
-  (ESPEC-v7 §3.2, §4).
-- [ ] **M26 — Mais do mesmo jeito:** outro parecido gerado pelo Rust e abrir lista `.typ` de fora (ESPEC-v7 §6).
+- [ ] **M24 — Oficina:** sexto módulo, as listas Typst do professor por tópico e a solução passo a passo de cada
+  item, a pedido; leitor de Typst e Jogo de sinais (ESPEC-v7, rascunho).
+- [ ] **M25 — Monômios:** solução passo a passo dos monômios (ESPEC-v7 §3.2).
+- [ ] **M26 — Mais listas:** abrir lista `.typ` de fora e outro parecido gerado pelo Rust (ESPEC-v7 §5).
 - [ ] **M27 — Lentes:** jogo de classificação: criaturas feitas dos próprios glóbulos, lentes
   Pares e Retângulos, gavetas Par × Ímpar e Primo × Composto, veredito do Rust e Álbum (ESPEC-v6, rascunho).
 - [ ] **M28 — Mais lentes:** Fileiras de k e Quadrado, eixos de múltiplos e quadrados (ESPEC-v6 §3–4).
