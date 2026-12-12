@@ -120,7 +120,7 @@ fn math(n: Node) -> Option<Show> {
 }
 
 /// `a = b = c`, sem repetir o que ficou igual.
-fn chain(ns: Vec<Node>) -> Node {
+pub(super) fn chain(ns: Vec<Node>) -> Node {
     let mut out: Vec<Node> = Vec::new();
     for n in ns {
         if out.last().map(|l| l.text()) != Some(n.text()) {
@@ -135,7 +135,7 @@ fn chain(ns: Vec<Node>) -> Node {
 }
 
 /// Entre parênteses quando não é uma letra ou um número sozinhos: `(2x)`, `(−x)`, `(x²)`.
-fn wrap(n: &Node) -> Node {
+pub(super) fn wrap(n: &Node) -> Node {
     match n {
         Node::Var { .. } | Node::Num { .. } | Node::Group { .. } => n.clone(),
         n => Node::Group {
@@ -159,7 +159,7 @@ fn squared(n: &Node) -> Node {
     }
 }
 
-fn times(items: Vec<Node>) -> Node {
+pub(super) fn times(items: Vec<Node>) -> Node {
     let dots = vec![true; items.len() - 1];
     Node::Mul { items, dots }
 }
@@ -174,12 +174,12 @@ fn sum(items: Vec<Node>, ops: Vec<&str>) -> Node {
     }
 }
 
-fn group(n: Node) -> Node {
+pub(super) fn group(n: Node) -> Node {
     Node::Group { e: Box::new(n) }
 }
 
 /// Um termo dentro de uma conta: negativo vai entre parênteses.
-fn inside(t: &Term) -> Node {
+pub(super) fn inside(t: &Term) -> Node {
     if t.0.is_negative() {
         group(term_node(t))
     } else {
@@ -199,7 +199,7 @@ fn double(a: &Term, b: &Term) -> Result<Term, String> {
     Ok((mul_q(Q::int(2), ab.0)?, ab.1))
 }
 
-fn neg(t: &Term) -> Term {
+pub(super) fn neg(t: &Term) -> Term {
     (-t.0, t.1.clone())
 }
 
@@ -707,7 +707,7 @@ fn sum_difference(f: &[Term], g: &[Term]) -> Option<(Term, Term, bool)> {
     None
 }
 
-fn list(xs: &[String]) -> String {
+pub(super) fn list(xs: &[String]) -> String {
     match xs.len() {
         0 => String::new(),
         1 => xs[0].clone(),

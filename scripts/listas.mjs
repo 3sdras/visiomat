@@ -7,6 +7,8 @@ const TO = "src-tauri/data/oficina";
 const READY = [
   ["01 - Jogo de sinais.typ", "01-lista.typ"],
   ["01 - Gabarito.typ", "01-gabarito.typ"],
+  ["02 - Monômios.typ", "02-lista.typ"],
+  ["02 - gabarito.typ", "02-gabarito.typ"],
   ["03 - Produtos notáveis.typ", "03-lista.typ"],
   ["03 - gabarito.typ", "03-gabarito.typ"],
 ];

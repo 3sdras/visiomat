@@ -1,6 +1,7 @@
 //! Oficina (ESPEC-v7): as listas do professor e a solução passo a passo de cada item.
 
 pub mod expand;
+pub mod mono;
 pub mod node;
 pub mod poly;
 pub mod sign;
@@ -19,6 +20,11 @@ const SOURCES: &[(&str, &str, &str)] = &[
         "01",
         include_str!("../../../data/oficina/01-lista.typ"),
         include_str!("../../../data/oficina/01-gabarito.typ"),
+    ),
+    (
+        "02",
+        include_str!("../../../data/oficina/02-lista.typ"),
+        include_str!("../../../data/oficina/02-gabarito.typ"),
     ),
     (
         "03",
@@ -92,6 +98,7 @@ fn item(topic: &str, level: usize, index: usize) -> Result<&'static Item, String
 pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, String> {
     let it = item(topic, level, index)?;
     match topic {
+        "02" => mono::solve(it).map(|(_, steps)| steps),
         "03" => expand::solve(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
@@ -197,6 +204,82 @@ mod tests {
         );
     }
 
+    fn source(id: &str) -> &'static str {
+        SOURCES.iter().find(|s| s.0 == id).unwrap().2
+    }
+
+    fn sheet(id: &str) -> &'static Sheet<Item> {
+        &topics().iter().find(|t| t.id == id).unwrap().sheet
+    }
+
+    #[test]
+    fn monomials_match_the_teachers_answers() {
+        assert_eq!(sheet("02").title, "Monômios");
+        let key = raw_sheet(source("02"));
+        let mut bad = Vec::new();
+        for (l, level) in sheet("02").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = mono::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                let (got, steps) = mono::solve(it)
+                    .unwrap_or_else(|e| panic!("{}, {}) {}: {e}", level.name, letter(i), it.node.text()));
+                if got != want {
+                    bad.push(format!(
+                        "{}, {}) {}: {} ≠ {}",
+                        level.name,
+                        letter(i),
+                        it.node.text(),
+                        got.node().text(),
+                        want.node().text()
+                    ));
+                }
+                // Sem frações nem raízes, a conta direta tem de dar o mesmo.
+                if let Ok(p) = poly::Poly::of(&it.node) {
+                    assert_eq!(p, got, "{}, {})", level.name, letter(i));
+                }
+                assert_eq!(
+                    steps.last().unwrap().show,
+                    Some(Show::Answer {
+                        text: got.node().text(),
+                        node: Some(got.node())
+                    })
+                );
+                assert!(steps.len() >= 2);
+                for s in &steps {
+                    let all = format!("{} {}", s.say, s.why.clone().unwrap_or_default());
+                    assert!(
+                        !all.contains('{') && !all.contains("  ") && !all.contains("+ −"),
+                        "{}, {}): {all}",
+                        level.name,
+                        letter(i)
+                    );
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_02 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_02() {
+        for (l, level) in sheet("02").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {}", level.name, letter(i), it.node.text());
+                for s in solution("02", l, i).unwrap() {
+                    let show = match &s.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", s.say);
+                    if let Some(w) = s.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
+    }
+
     fn sheet03() -> &'static Sheet<Item> {
         &topics().iter().find(|t| t.id == "03").unwrap().sheet
     }
@@ -204,7 +287,7 @@ mod tests {
     #[test]
     fn products_match_the_teachers_answers() {
         assert_eq!(sheet03().title, "Produtos notáveis (ou não!)");
-        let key = raw_sheet(SOURCES[1].2);
+        let key = raw_sheet(source("03"));
         let mut bad = Vec::new();
         for (l, level) in sheet03().levels.iter().enumerate() {
             for (i, it) in level.items.iter().enumerate() {
