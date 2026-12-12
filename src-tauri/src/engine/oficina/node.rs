@@ -43,6 +43,10 @@ pub enum Node {
         index: u32,
         e: Box<Node>,
     },
+    /// Uma cadeia de igualdades nos passos: `(2x)² = 4x²`.
+    Eq {
+        items: Vec<Node>,
+    },
 }
 
 impl Node {
@@ -67,7 +71,9 @@ impl Node {
             Node::Num { .. } => false,
             Node::Var { v } => *v == c,
             Node::Neg { e } | Node::Group { e } | Node::Root { e, .. } => e.has_var(c),
-            Node::Mul { items, .. } | Node::Sum { items, .. } => items.iter().any(|i| i.has_var(c)),
+            Node::Mul { items, .. } | Node::Sum { items, .. } | Node::Eq { items } => {
+                items.iter().any(|i| i.has_var(c))
+            }
             Node::Pow { base, exp } => base.has_var(c) || exp.has_var(c),
             Node::Frac { num, den } => num.has_var(c) || den.has_var(c),
         }
@@ -110,6 +116,7 @@ impl Node {
                 }
             }
             Node::Frac { num, den } => format!("{}/{}", wrap(num), wrap(den)),
+            Node::Eq { items } => items.iter().map(|i| i.text()).collect::<Vec<_>>().join(" = "),
             Node::Root { index, e } => {
                 let sign = match index {
                     2 => "√".to_string(),

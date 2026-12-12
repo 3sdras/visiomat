@@ -44,7 +44,7 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
     for line in src.lines() {
         let t = line.trim();
         if let Some(title) = t.strip_prefix("= ") {
-            sheet.title = title.trim().to_string();
+            sheet.title = plain_title(title);
         } else if t.len() > 2 && t.starts_with('*') && t.ends_with('*') {
             sheet.levels.push(Level {
                 name: t.trim_matches('*').to_string(),
@@ -64,6 +64,25 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
         }
     }
     sheet
+}
+
+/// `Produtos notáveis #text(size: 0.6em)[(ou não!)]` → `Produtos notáveis (ou não!)`.
+fn plain_title(t: &str) -> String {
+    let mut out = String::new();
+    let mut rest = t;
+    while let Some(i) = rest.find('#') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        match (rest.find('['), rest.find(']')) {
+            (Some(a), Some(b)) if a < b => {
+                out.push_str(&rest[a + 1..b]);
+                rest = &rest[b + 1..];
+            }
+            _ => break,
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Lê uma lista inteira; o primeiro item que não der para ler vira erro, com a parte e a letra.

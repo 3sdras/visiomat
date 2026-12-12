@@ -44,6 +44,12 @@
         </span>
       {/each}
     </div>
+  {:else if s.k === "lines"}
+    <div class="lines">
+      {#each s.nodes as n, i (i)}<div class="math">{@html mathml(n)}</div>{/each}
+    </div>
+  {:else if s.node}
+    <div class="answer">{@html mathml(s.node)}</div>
   {:else}
     <div class="answer">{s.text}</div>
   {/if}
@@ -223,6 +229,15 @@
   .math {
     margin-top: 10px;
     font-size: 26px;
+  }
+  .lines {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 10px;
+  }
+  .lines .math {
+    margin-top: 0;
   }
   .chips {
     display: flex;

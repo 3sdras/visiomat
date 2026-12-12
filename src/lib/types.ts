@@ -202,7 +202,9 @@ export type MathNode =
   | { k: "sum"; items: MathNode[]; ops: string[] }
   | { k: "pow"; base: MathNode; exp: MathNode }
   | { k: "frac"; num: MathNode; den: MathNode }
-  | { k: "root"; index: number; e: MathNode };
+  | { k: "root"; index: number; e: MathNode }
+  /** Cadeia de igualdades nos passos: `(2x)² = 4x²`. */
+  | { k: "eq"; items: MathNode[] };
 
 export interface SheetItemDto {
   node: MathNode;
@@ -226,7 +228,8 @@ export interface Chip {
 export type Show =
   | { k: "math"; node: MathNode }
   | { k: "chips"; chips: Chip[] }
-  | { k: "answer"; text: string };
+  | { k: "lines"; nodes: MathNode[] }
+  | { k: "answer"; text: string; node: MathNode | null };
 
 export interface SolutionStep {
   say: string;

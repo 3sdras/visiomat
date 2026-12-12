@@ -103,7 +103,9 @@ fn exp_has_n(node: &Node) -> bool {
         Node::Num { .. } | Node::Var { .. } => false,
         Node::Pow { base, exp } => exp.has_var('n') || exp_has_n(base),
         Node::Neg { e } | Node::Group { e } | Node::Root { e, .. } => exp_has_n(e),
-        Node::Mul { items, .. } | Node::Sum { items, .. } => items.iter().any(exp_has_n),
+        Node::Mul { items, .. } | Node::Sum { items, .. } | Node::Eq { items } => {
+            items.iter().any(exp_has_n)
+        }
         Node::Frac { num, den } => exp_has_n(num) || exp_has_n(den),
     }
 }
@@ -203,7 +205,9 @@ pub fn sign(node: &Node, c: Case) -> Result<Sign, String> {
             }
             s
         }
-        Node::Sum { .. } => return Err("o sinal de uma soma depende dos valores".into()),
+        Node::Sum { .. } | Node::Eq { .. } => {
+            return Err("o sinal de uma soma depende dos valores".into());
+        }
     })
 }
 
@@ -234,6 +238,7 @@ fn plain(n: &Node) -> bool {
         Node::Sum { items, ops } => items.iter().all(plain) && ops.iter().all(|o| o == "+"),
         Node::Pow { base, .. } => plain(base),
         Node::Frac { num, den } => plain(num) && plain(den),
+        Node::Eq { .. } => false,
     }
 }
 
@@ -719,7 +724,10 @@ pub fn solution(item: &Item) -> Result<Vec<Step>, String> {
     };
     steps.push(Step {
         say,
-        show: Some(Show::Answer { text: total.text() }),
+        show: Some(Show::Answer {
+            text: total.text(),
+            node: None,
+        }),
         why: None,
     });
     Ok(steps)
@@ -745,7 +753,7 @@ impl Node {
             Node::Num { .. } => false,
             Node::Var { .. } => true,
             Node::Neg { e } | Node::Group { e } | Node::Root { e, .. } => e.has_var_any(),
-            Node::Mul { items, .. } | Node::Sum { items, .. } => {
+            Node::Mul { items, .. } | Node::Sum { items, .. } | Node::Eq { items } => {
                 items.iter().any(|i| i.has_var_any())
             }
             Node::Pow { base, .. } => base.has_var_any(),

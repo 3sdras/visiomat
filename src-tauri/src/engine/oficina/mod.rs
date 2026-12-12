@@ -1,6 +1,8 @@
 //! Oficina (ESPEC-v7): as listas do professor e a solução passo a passo de cada item.
 
+pub mod expand;
 pub mod node;
+pub mod poly;
 pub mod sign;
 pub mod typst;
 
@@ -12,11 +14,18 @@ use node::Node;
 use typst::{Item, Sheet};
 
 /// As listas que o app já sabe resolver, copiadas por `npm run listas` (ESPEC-v7 §2).
-const SOURCES: &[(&str, &str, &str)] = &[(
-    "01",
-    include_str!("../../../data/oficina/01-lista.typ"),
-    include_str!("../../../data/oficina/01-gabarito.typ"),
-)];
+const SOURCES: &[(&str, &str, &str)] = &[
+    (
+        "01",
+        include_str!("../../../data/oficina/01-lista.typ"),
+        include_str!("../../../data/oficina/01-gabarito.typ"),
+    ),
+    (
+        "03",
+        include_str!("../../../data/oficina/03-lista.typ"),
+        include_str!("../../../data/oficina/03-gabarito.typ"),
+    ),
+];
 
 /// Um passo da solução: a frase, o que mostrar e, se houver, o porquê desenrolado.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -32,12 +41,18 @@ pub enum Show {
     Math {
         node: Node,
     },
+    /// Várias contas, uma por linha.
+    Lines {
+        nodes: Vec<Node>,
+    },
     /// Os fatores lado a lado; `mark` destaca o que este passo decidiu.
     Chips {
         chips: Vec<Chip>,
     },
+    /// `node`: a resposta como conta, quando é uma.
     Answer {
         text: String,
+        node: Option<Node>,
     },
 }
 
@@ -75,7 +90,11 @@ fn item(topic: &str, level: usize, index: usize) -> Result<&'static Item, String
 }
 
 pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, String> {
-    sign::solution(item(topic, level, index)?)
+    let it = item(topic, level, index)?;
+    match topic {
+        "03" => expand::solve(it).map(|(_, steps)| steps),
+        _ => sign::solution(it),
+    }
 }
 
 #[cfg(test)]
@@ -132,7 +151,10 @@ mod tests {
                 let want = sign::answer(it).unwrap().text();
                 assert_eq!(
                     steps.last().unwrap().show,
-                    Some(Show::Answer { text: want })
+                    Some(Show::Answer {
+                        text: want,
+                        node: None
+                    })
                 );
                 for s in &steps {
                     let all = format!("{} {}", s.say, s.why.clone().unwrap_or_default());
@@ -173,6 +195,81 @@ mod tests {
                 odd: Sign::Neg
             }
         );
+    }
+
+    fn sheet03() -> &'static Sheet<Item> {
+        &topics().iter().find(|t| t.id == "03").unwrap().sheet
+    }
+
+    #[test]
+    fn products_match_the_teachers_answers() {
+        assert_eq!(sheet03().title, "Produtos notáveis (ou não!)");
+        let key = raw_sheet(SOURCES[1].2);
+        let mut bad = Vec::new();
+        for (l, level) in sheet03().levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = expand::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                let (got, steps) = expand::solve(it)
+                    .unwrap_or_else(|e| panic!("{}, {}): {e}", level.name, letter(i)));
+                if got.text() != want.text() {
+                    bad.push(format!(
+                        "{}, {}) {}: {} ≠ {}",
+                        level.name,
+                        letter(i),
+                        it.node.text(),
+                        got.text(),
+                        want.text()
+                    ));
+                }
+                // Fatorar não muda o valor.
+                if let expand::Answer::Factored(f) = &got {
+                    assert_eq!(poly::Poly::of(f).unwrap(), poly::Poly::of(&it.node).unwrap());
+                }
+                assert_eq!(
+                    steps.last().unwrap().show,
+                    Some(Show::Answer {
+                        text: got.text(),
+                        node: got.node()
+                    })
+                );
+                for s in &steps {
+                    let all = format!("{} {}", s.say, s.why.clone().unwrap_or_default());
+                    assert!(
+                        !all.contains('{') && !all.contains("  ") && !all.contains("+ −"),
+                        "{}, {}): {all}",
+                        level.name,
+                        letter(i)
+                    );
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_03 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_03() {
+        for (l, level) in sheet03().levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {}", level.name, letter(i), it.node.text());
+                for s in solution("03", l, i).unwrap() {
+                    let show = match &s.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", s.say);
+                    if let Some(w) = s.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
     }
 
     /// `cargo test dump_01 -- --ignored --nocapture` mostra todas as soluções.

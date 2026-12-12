@@ -30,6 +30,8 @@ function row(n: MathNode): string {
       return n.index === 2
         ? `<msqrt>${row(n.e)}</msqrt>`
         : `<mroot><mrow>${row(n.e)}</mrow><mn>${n.index}</mn></mroot>`;
+    case "eq":
+      return `<mrow>${n.items.map((it, i) => (i > 0 ? mo("=") : "") + row(it)).join("")}</mrow>`;
   }
 }
 
