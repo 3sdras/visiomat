@@ -21,7 +21,14 @@ M27–M28. Os itens marcados **A decidir** esperam resposta antes de começar o 
   frações `a/b` (com ou sem `destaque( )`), `sqrt( )`, `root(k, )` e as condições depois da vírgula
   (`, com $n$ par`, `$n in NN$`, `$n in ZZ$`, `$x > 0$`). Um item que ele não entenda é recusado no teste.
 - A fração segue a regra do Typst (`a dot b/c` é `a · (b/c)`), para o app mostrar o que o papel mostra.
-- As listas ficam em `src-tauri/data/oficina/`. Uma lista nova de um tópico que já existe é só um arquivo a mais.
+- A fonte das listas é a pasta do professor `Calculo-Matematica/listas/Listas - Visiomat/` (lista e gabarito de
+  cada tópico, 01 a 10). O app não lê essa pasta: `npm run listas` copia os `.typ` dos tópicos prontos para
+  `src-tauri/data/oficina/`, que entram no app com `include_str!` e no git. Assim o app instalado funciona em
+  qualquer máquina, e a mudança numa lista só entra quando é copiada.
+- Uma lista nova de um tópico que já existe é só um par de arquivos a mais (lista e gabarito).
+- Os tópicos 03 a 10 (Produtos notáveis, Componentes, Expoentes negativos e fracionários, Módulo,
+  Trigonometria essencial, Identidades trigonométricas, Exponencial e logaritmo, Funções compostas) ficam para
+  marcos próprios, cada um com o seu jeito de resolver.
 - A expressão aparece como no papel (frações empilhadas, raízes, expoentes): o Rust manda a árvore e o front
   desenha em MathML, que o WebView já sabe mostrar. Sem biblioteca nova.
 
@@ -62,18 +69,15 @@ M27–M28. Os itens marcados **A decidir** esperam resposta antes de começar o 
   motivo) e **Outro parecido** (o Rust gera um item com a mesma forma e números novos, com solução).
 
 ## 6. As listas atuais
-Os 208 itens têm resposta; estão em `docs/oficina-respostas.md`. Antes do M24:
-- **A decidir — `0⁰`** (Jogo de sinais, Atenção h): a solução diz que é 1 por convenção (e o sinal é `+`), ou
-  que é indefinido?
-- **A decidir — Avaliação s)** do Jogo de sinais: o sinal depende de `n` (`+` com `n` par, `−` com `n`
-  ímpar). Pode ser de propósito; a solução mostra os dois casos.
-- **Repetidos:** Jogo de sinais, Diagnóstico s) e u); Monômios, Fixação r) e Atenção r). O Jogo de sinais,
-  Atenção k) é o Diagnóstico q) com os fatores trocados.
-- **Fração mal desenhada:** em seis itens de Monômios (Diagnóstico o; Fixação i, k, x; Avaliação c, q),
-  `a dot b^3/(...)` põe só `b³` em cima da fração. O valor é o mesmo, mas a figura engana; corrigir no `.typ`
-  com `(18m^4 n^3)/(-6m^2n)`.
-- Jogo de sinais, Diagnóstico: 19 dos 26 dão `−`; quem chuta `−` acerta quase três em quatro.
-- Monômios, Atenção: k), l), m), n), q), v), w) e x) são itens comuns, sem armadilha.
+- O gabarito do professor (`01 - Gabarito.typ`, `02 - gabarito.typ`) é a resposta oficial; o motor tem que
+  chegar a ele, item por item.
+- Avaliação s) do Jogo de sinais depende de `n` de propósito: a solução mostra os dois casos.
+- O que foi mudado nas listas do Visiomat (as de `Matemática Básica/` ficam como estavam):
+  - Jogo de sinais: `0⁰` saiu (Atenção h vira `-(-3)^2`); Diagnóstico q) e r) passam a dar `+`, e u) deixa de
+    repetir s); o Diagnóstico tinha 19 `−` em 26 e agora tem 16.
+  - Monômios: oito frações escritas como `12x^3/(3x)` ou `a dot b^3/(...)`, que punham só a última letra em cima,
+    viraram `(12x^3)/(3x)`; Atenção r) deixa de repetir a Fixação r) e vira `-(-2x)^2`.
+- Monômios, Atenção: k), l), m), n), q), v), w) e x) continuam itens comuns, sem armadilha.
 
 ## 7. Motor e comandos
 - Módulo novo `engine/oficina/`, separado do motor das células (que só conhece `x`):
@@ -86,7 +90,7 @@ Os 208 itens têm resposta; estão em `docs/oficina-respostas.md`. Antes do M24:
 - Comandos: `oficina_topics()`, `oficina_item(topic, level, index)` → árvore,
   `oficina_solution(topic, level, index)` → passos; M26: `oficina_open(path)`, `oficina_similar(..., seed)`.
 - Testes:
-  - os 208 itens são lidos e chegam às respostas de `docs/oficina-respostas.md`;
+  - os 208 itens são lidos e chegam às respostas do gabarito do professor, lido pelo mesmo leitor;
   - cada passo é uma igualdade verdadeira: o motor recalcula o valor antes e depois de cada passo (com valores
     de teste para as letras) e eles batem;
   - sem `f64`.
