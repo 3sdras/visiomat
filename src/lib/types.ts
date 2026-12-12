@@ -204,17 +204,35 @@ export type MathNode =
   | { k: "frac"; num: MathNode; den: MathNode }
   | { k: "root"; index: number; e: MathNode }
   /** Cadeia de igualdades nos passos: `(2x)² = 4x²`. */
-  | { k: "eq"; items: MathNode[] };
+  | { k: "eq"; items: MathNode[] }
+  | { k: "gt"; a: MathNode; b: MathNode }
+  /** Índice: `vₓ`. */
+  | { k: "sub"; base: MathNode; sub: MathNode }
+  | { k: "bold"; e: MathNode }
+  /** Módulo: `|v|`. */
+  | { k: "abs"; e: MathNode }
+  /** Graus: `30°`. */
+  | { k: "deg"; e: MathNode }
+  | { k: "tuple"; items: MathNode[] }
+  /** `cos θ`, `tan 30°`. */
+  | { k: "fun"; name: string; arg: MathNode };
+
+/** Um pedaço de um texto com contas. */
+export type Part = { k: "text"; t: string } | { k: "math"; node: MathNode };
 
 export interface SheetItemDto {
   node: MathNode;
   cond: string;
+  /** O enunciado com texto e contas, no lugar de `node` e `cond`. */
+  parts: Part[] | null;
 }
 
 export interface SheetDto {
   id: string;
   title: string;
-  intro: string;
+  intro: Part[];
+  /** A tabela de consulta; a primeira linha é o cabeçalho. */
+  table: MathNode[][] | null;
   levels: { name: string; items: SheetItemDto[] }[];
 }
 

@@ -32,6 +32,20 @@ function row(n: MathNode): string {
         : `<mroot><mrow>${row(n.e)}</mrow><mn>${n.index}</mn></mroot>`;
     case "eq":
       return `<mrow>${n.items.map((it, i) => (i > 0 ? mo("=") : "") + row(it)).join("")}</mrow>`;
+    case "gt":
+      return `<mrow>${row(n.a)}${mo("&gt;")}${row(n.b)}</mrow>`;
+    case "sub":
+      return `<msub>${row(n.base)}${row(n.sub)}</msub>`;
+    case "bold":
+      return n.e.k === "var" ? `<mi mathvariant="bold-italic">${esc(n.e.v)}</mi>` : row(n.e);
+    case "abs":
+      return `<mrow><mo fence="true">|</mo>${row(n.e)}<mo fence="true">|</mo></mrow>`;
+    case "deg":
+      return `<mrow>${row(n.e)}<mo lspace="0" rspace="0">°</mo></mrow>`;
+    case "tuple":
+      return paren(n.items.map(row).join(mo(",")));
+    case "fun":
+      return `<mrow><mi>${n.name}</mi><mspace width="0.2em"></mspace>${row(n.arg)}</mrow>`;
   }
 }
 

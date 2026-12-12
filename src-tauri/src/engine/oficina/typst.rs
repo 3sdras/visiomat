@@ -1,5 +1,7 @@
 //! Leitor do pedaço de Typst que as listas usam (ESPEC-v7 §2).
 
+use serde::Serialize;
+
 use super::node::Node;
 
 /// Condição escrita depois do item: `, com $n$ par`, `$n in NN$`…
@@ -14,10 +16,34 @@ pub enum Cond {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
+    /// A conta do item; num enunciado com texto, a primeira conta dele.
     pub node: Node,
     pub cond: Cond,
     /// A condição como aparece na tela: "com n par", "com n ∈ ℕ".
     pub cond_text: String,
+    /// O enunciado inteiro, quando mistura texto e contas: `|v| = 8, θ = 0°: determine (vₓ, vᵧ).`
+    pub parts: Option<Vec<Part>>,
+}
+
+/// Um pedaço de um texto com contas.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "k", rename_all = "camelCase")]
+pub enum Part {
+    Text { t: String },
+    Math { node: Node },
+}
+
+/// Um texto com `$...$`: os pedaços fora dos `$` são texto, os de dentro são contas.
+pub fn parts(s: &str) -> Result<Vec<Part>, String> {
+    let mut out = Vec::new();
+    for (i, piece) in s.split('$').enumerate() {
+        if i % 2 == 1 {
+            out.push(Part::Math { node: expr(piece)? });
+        } else if !piece.is_empty() {
+            out.push(Part::Text { t: piece.to_string() });
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +57,10 @@ pub struct Level<T> {
 pub struct Sheet<T> {
     pub title: String,
     pub intro: String,
+    /// A frase de abertura com as contas lidas; só texto se alguma não der para ler.
+    pub intro_parts: Vec<Part>,
+    /// A tabela de consulta da lista (linhas de contas, a primeira é o cabeçalho), se houver.
+    pub table: Option<Vec<Vec<Node>>>,
     pub levels: Vec<Level<T>>,
 }
 
@@ -39,6 +69,8 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
     let mut sheet = Sheet {
         title: String::new(),
         intro: String::new(),
+        intro_parts: Vec::new(),
+        table: None,
         levels: Vec::new(),
     };
     for line in src.lines() {
@@ -86,13 +118,15 @@ fn plain_title(t: &str) -> String {
 }
 
 /// Lê uma lista inteira; o primeiro item que não der para ler vira erro, com a parte e a letra.
-pub fn sheet(src: &str) -> Result<Sheet<Item>, String> {
+/// `mixed`: os itens são enunciados com texto e contas.
+pub fn sheet(src: &str, mixed: bool) -> Result<Sheet<Item>, String> {
     let raw = raw_sheet(src);
     let mut levels = Vec::new();
     for level in raw.levels {
         let mut items = Vec::new();
         for (i, s) in level.items.iter().enumerate() {
-            let it = item(s).map_err(|e| format!("{}, {}): {e}", level.name, letter(i)))?;
+            let it = if mixed { mixed_item(s) } else { item(s) };
+            let it = it.map_err(|e| format!("{}, {}): {e}", level.name, letter(i)))?;
             items.push(it);
         }
         levels.push(Level {
@@ -100,10 +134,59 @@ pub fn sheet(src: &str) -> Result<Sheet<Item>, String> {
             items,
         });
     }
+    let intro_parts = parts(&raw.intro).unwrap_or_else(|_| {
+        vec![Part::Text {
+            t: raw.intro.replace('$', ""),
+        }]
+    });
     Ok(Sheet {
         title: raw.title,
         intro: raw.intro,
+        intro_parts,
+        table: table(src)?,
         levels,
+    })
+}
+
+/// A tabela de `#table(...)`: o cabeçalho e as linhas de células `[$...$]`.
+fn table(src: &str) -> Result<Option<Vec<Vec<Node>>>, String> {
+    let mut rows = Vec::new();
+    let mut inside = false;
+    for line in src.lines() {
+        let t = line.trim();
+        if t.starts_with("table.header(") {
+            inside = true;
+        } else if !t.starts_with('[') {
+            if inside {
+                break;
+            }
+            continue;
+        }
+        let mut row = Vec::new();
+        for cell in t.split("[$").skip(1) {
+            let math = cell.split("$]").next().unwrap_or_default();
+            row.push(expr(math)?);
+        }
+        rows.push(row);
+    }
+    Ok((!rows.is_empty()).then_some(rows))
+}
+
+/// Um enunciado com texto e contas: `$|bold(v)|=8$, $theta=0°$: determine $(v_x,v_y)$.`
+pub fn mixed_item(s: &str) -> Result<Item, String> {
+    let ps = parts(s)?;
+    let node = ps
+        .iter()
+        .find_map(|p| match p {
+            Part::Math { node } => Some(node.clone()),
+            Part::Text { .. } => None,
+        })
+        .ok_or("item sem conta")?;
+    Ok(Item {
+        node,
+        cond: Cond::None,
+        cond_text: String::new(),
+        parts: Some(ps),
     })
 }
 
@@ -140,6 +223,7 @@ pub fn item(s: &str) -> Result<Item, String> {
         node,
         cond,
         cond_text,
+        parts: None,
     })
 }
 
@@ -175,7 +259,10 @@ fn tokens(s: &str) -> Result<Vec<Tok>, String> {
                 i += 1;
             }
             out.push(Tok::Word(w));
-        } else if "()^-+/,".contains(c) {
+        } else if c == '∄' {
+            out.push(Tok::Word(c.to_string()));
+            i += 1;
+        } else if "()^-+/,|_=>°".contains(c) {
             out.push(Tok::Sym(c));
             i += 1;
         } else {
@@ -191,7 +278,7 @@ pub fn expr(s: &str) -> Result<Node, String> {
         toks: tokens(s)?,
         at: 0,
     };
-    let n = p.sum()?;
+    let n = p.relation()?;
     match p.peek() {
         None => Ok(n),
         Some(t) => Err(format!("sobrou {t:?}")),
@@ -227,6 +314,24 @@ impl Parser {
         }
     }
 
+    /// `a = b = c` ou `a > b`.
+    fn relation(&mut self) -> Result<Node, String> {
+        let first = self.sum()?;
+        if self.sym('>') {
+            self.at += 1;
+            return Ok(Node::Gt {
+                a: Box::new(first),
+                b: Box::new(self.sum()?),
+            });
+        }
+        let mut items = vec![first];
+        while self.sym('=') {
+            self.at += 1;
+            items.push(self.sum()?);
+        }
+        Ok(if items.len() == 1 { items.remove(0) } else { Node::Eq { items } })
+    }
+
     fn sum(&mut self) -> Result<Node, String> {
         let mut items = vec![self.term()?];
         let mut ops = Vec::new();
@@ -255,7 +360,7 @@ impl Parser {
     fn starts_factor(&self) -> bool {
         match self.peek() {
             Some(Tok::Num(_)) | Some(Tok::Sym('(')) => true,
-            Some(Tok::Word(w)) => w != "dot",
+            Some(Tok::Word(w)) => w != "dot" && w != "slash",
             _ => false,
         }
     }
@@ -284,7 +389,7 @@ impl Parser {
     /// A fração pega o que está colado à barra, dos dois lados; os parênteses em volta somem.
     fn factor(&mut self) -> Result<Node, String> {
         let a = self.power()?;
-        if !self.sym('/') {
+        if !self.sym('/') && self.peek() != Some(&Tok::Word("slash".into())) {
             return Ok(a);
         }
         self.at += 1;
@@ -296,7 +401,18 @@ impl Parser {
     }
 
     fn power(&mut self) -> Result<Node, String> {
-        let base = self.primary()?;
+        let mut base = self.primary()?;
+        if self.sym('_') {
+            self.at += 1;
+            base = Node::Sub {
+                base: Box::new(base),
+                sub: Box::new(self.primary()?),
+            };
+        }
+        if self.sym('°') {
+            self.at += 1;
+            base = Node::Deg { e: Box::new(base) };
+        }
         if !self.sym('^') {
             return Ok(base);
         }
@@ -322,10 +438,35 @@ impl Parser {
             Some(Tok::Num(v)) => Ok(Node::num(v)),
             Some(Tok::Sym('(')) => {
                 let e = self.sum()?;
+                if !self.sym(',') {
+                    self.expect(')')?;
+                    return Ok(Node::Group { e: Box::new(e) });
+                }
+                let mut items = vec![e];
+                while self.sym(',') {
+                    self.at += 1;
+                    items.push(self.sum()?);
+                }
                 self.expect(')')?;
-                Ok(Node::Group { e: Box::new(e) })
+                Ok(Node::Tuple { items })
+            }
+            Some(Tok::Sym('|')) => {
+                let e = self.sum()?;
+                self.expect('|')?;
+                Ok(Node::Abs { e: Box::new(e) })
             }
             Some(Tok::Word(w)) => match w.as_str() {
+                "bold" => {
+                    self.expect('(')?;
+                    let e = self.sum()?;
+                    self.expect(')')?;
+                    Ok(Node::Bold { e: Box::new(e) })
+                }
+                "theta" => Ok(Node::Var { v: 'θ' }),
+                "cos" | "sin" | "tan" => Ok(Node::Fun {
+                    name: w.clone(),
+                    arg: Box::new(self.power()?),
+                }),
                 "sqrt" | "destaque" => {
                     self.expect('(')?;
                     let e = self.sum()?;
@@ -424,6 +565,19 @@ mod tests {
         let i = item("$(-a)^(2 n)$, com  $n in NN$").unwrap();
         assert_eq!((i.cond, i.cond_text.as_str()), (Cond::Any, "com n ∈ ℕ"));
         assert_eq!(item("$x^2 dot x$").unwrap().cond, Cond::None);
+    }
+
+    #[test]
+    fn vectors_are_read() {
+        assert_eq!(expr("|bold(v)|=6sqrt(2)").unwrap().text(), "|v| = 6√2");
+        assert_eq!(expr("(v_x,v_y)=(5,5sqrt(3))").unwrap().text(), "(vₓ, vᵧ) = (5, 5√3)");
+        assert_eq!(expr("v_x=|bold(v)| cos theta").unwrap().text(), "vₓ = |v|cos θ");
+        assert_eq!(expr("tan 30°").unwrap().text(), "tan 30°");
+        assert_eq!(expr("v_y>0").unwrap().text(), "vᵧ > 0");
+        assert_eq!(expr("v_x-v_y").unwrap().text(), "vₓ − vᵧ");
+        assert_eq!(expr("sqrt(3) slash 2").unwrap().text(), "√3/2");
+        let i = mixed_item("$theta=30°$, $v_x=6sqrt(3)$: determine $|bold(v)|$.").unwrap();
+        assert_eq!(i.parts.unwrap().len(), 6);
     }
 
     #[test]

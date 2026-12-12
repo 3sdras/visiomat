@@ -47,6 +47,37 @@ pub enum Node {
     Eq {
         items: Vec<Node>,
     },
+    /// `a > b`.
+    Gt {
+        a: Box<Node>,
+        b: Box<Node>,
+    },
+    /// Índice: `vₓ`.
+    Sub {
+        base: Box<Node>,
+        sub: Box<Node>,
+    },
+    /// Negrito: o vetor `v`.
+    Bold {
+        e: Box<Node>,
+    },
+    /// Módulo: `|v|`.
+    Abs {
+        e: Box<Node>,
+    },
+    /// Graus: `30°`.
+    Deg {
+        e: Box<Node>,
+    },
+    /// Par ordenado: `(vₓ, vᵧ)`.
+    Tuple {
+        items: Vec<Node>,
+    },
+    /// `cos θ`, `tan 30°`.
+    Fun {
+        name: String,
+        arg: Box<Node>,
+    },
 }
 
 impl Node {
@@ -70,10 +101,18 @@ impl Node {
         match self {
             Node::Num { .. } => false,
             Node::Var { v } => *v == c,
-            Node::Neg { e } | Node::Group { e } | Node::Root { e, .. } => e.has_var(c),
-            Node::Mul { items, .. } | Node::Sum { items, .. } | Node::Eq { items } => {
+            Node::Neg { e }
+            | Node::Group { e }
+            | Node::Root { e, .. }
+            | Node::Bold { e }
+            | Node::Abs { e }
+            | Node::Deg { e } => e.has_var(c),
+            Node::Mul { items, .. } | Node::Sum { items, .. } | Node::Eq { items } | Node::Tuple { items } => {
                 items.iter().any(|i| i.has_var(c))
             }
+            Node::Gt { a, b } => a.has_var(c) || b.has_var(c),
+            Node::Sub { base, sub } => base.has_var(c) || sub.has_var(c),
+            Node::Fun { arg, .. } => arg.has_var(c),
             Node::Pow { base, exp } => base.has_var(c) || exp.has_var(c),
             Node::Frac { num, den } => num.has_var(c) || den.has_var(c),
         }
@@ -117,6 +156,20 @@ impl Node {
             }
             Node::Frac { num, den } => format!("{}/{}", wrap(num), wrap(den)),
             Node::Eq { items } => items.iter().map(|i| i.text()).collect::<Vec<_>>().join(" = "),
+            Node::Gt { a, b } => format!("{} > {}", a.text(), b.text()),
+            Node::Sub { base, sub } => match sub.text().as_str() {
+                "x" => format!("{}ₓ", base.text()),
+                "y" => format!("{}ᵧ", base.text()),
+                t => format!("{}_{t}", base.text()),
+            },
+            Node::Bold { e } => e.text(),
+            Node::Abs { e } => format!("|{}|", e.text()),
+            Node::Deg { e } => format!("{}°", e.text()),
+            Node::Tuple { items } => format!(
+                "({})",
+                items.iter().map(|i| i.text()).collect::<Vec<_>>().join(", ")
+            ),
+            Node::Fun { name, arg } => format!("{name} {}", arg.text()),
             Node::Root { index, e } => {
                 let sign = match index {
                     2 => "√".to_string(),
@@ -124,7 +177,10 @@ impl Node {
                     4 => "∜".to_string(),
                     k => format!("{k}√"),
                 };
-                format!("{sign}({})", e.text())
+                match **e {
+                    Node::Num { .. } | Node::Var { .. } => format!("{sign}{}", e.text()),
+                    _ => format!("{sign}({})", e.text()),
+                }
             }
         }
     }
@@ -132,7 +188,16 @@ impl Node {
 
 fn wrap(n: &Node) -> String {
     match n {
-        Node::Num { .. } | Node::Var { .. } | Node::Group { .. } | Node::Pow { .. } => n.text(),
+        Node::Num { .. }
+        | Node::Var { .. }
+        | Node::Group { .. }
+        | Node::Pow { .. }
+        | Node::Root { .. }
+        | Node::Sub { .. }
+        | Node::Abs { .. }
+        | Node::Bold { .. }
+        | Node::Deg { .. }
+        | Node::Tuple { .. } => n.text(),
         _ => format!("({})", n.text()),
     }
 }

@@ -4,8 +4,10 @@ pub mod expand;
 pub mod mono;
 pub mod node;
 pub mod poly;
+pub mod radical;
 pub mod sign;
 pub mod typst;
+pub mod vector;
 
 use std::sync::OnceLock;
 
@@ -30,6 +32,11 @@ const SOURCES: &[(&str, &str, &str)] = &[
         "03",
         include_str!("../../../data/oficina/03-lista.typ"),
         include_str!("../../../data/oficina/03-gabarito.typ"),
+    ),
+    (
+        "04",
+        include_str!("../../../data/oficina/04-lista.typ"),
+        include_str!("../../../data/oficina/04-gabarito.typ"),
     ),
 ];
 
@@ -70,6 +77,11 @@ pub struct Chip {
     pub mark: bool,
 }
 
+/// Listas cujos itens são enunciados com texto e várias contas.
+fn mixed(id: &str) -> bool {
+    id == "04"
+}
+
 pub struct Topic {
     pub id: &'static str,
     pub sheet: Sheet<Item>,
@@ -81,7 +93,7 @@ pub fn topics() -> &'static [Topic] {
     TOPICS.get_or_init(|| {
         SOURCES
             .iter()
-            .filter_map(|(id, list, _)| typst::sheet(list).ok().map(|sheet| Topic { id, sheet }))
+            .filter_map(|(id, list, _)| typst::sheet(list, mixed(id)).ok().map(|sheet| Topic { id, sheet }))
             .collect()
     })
 }
@@ -100,6 +112,7 @@ pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, St
     match topic {
         "02" => mono::solve(it).map(|(_, steps)| steps),
         "03" => expand::solve(it).map(|(_, steps)| steps),
+        "04" => vector::solve(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
 }
@@ -117,7 +130,7 @@ mod tests {
     #[test]
     fn every_list_is_read() {
         for (id, list, _) in SOURCES {
-            let s = typst::sheet(list).unwrap_or_else(|e| panic!("lista {id}: {e}"));
+            let s = typst::sheet(list, mixed(id)).unwrap_or_else(|e| panic!("lista {id}: {e}"));
             assert_eq!(s.levels.len(), 4);
             assert!(s.levels.iter().all(|l| l.items.len() == 26));
         }
@@ -275,6 +288,77 @@ mod tests {
                     if let Some(w) = s.why {
                         println!("    por quê: {w}");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vectors_match_the_teachers_answers() {
+        let s = sheet("04");
+        assert_eq!(s.title, "Componentes");
+        assert_eq!(s.table.as_ref().map(|t| (t.len(), t[0].len())), Some((6, 4)));
+        let key = raw_sheet(source("04"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = vector::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                match vector::solve(it) {
+                    Ok((got, steps)) => {
+                        if got != want {
+                            bad.push(format!(
+                                "{}, {}): {} ≠ {}",
+                                level.name,
+                                letter(i),
+                                vector::answer_text(&got),
+                                vector::answer_text(&want)
+                            ));
+                        }
+                        assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                        for s in &steps {
+                            let all = format!("{} {}", s.say, s.why.clone().unwrap_or_default());
+                            assert!(
+                                !all.contains('{') && !all.contains("  ") && !all.contains("+ −"),
+                                "{}, {}): {all}",
+                                level.name,
+                                letter(i)
+                            );
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}, {}): {e}", level.name, letter(i))),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_04 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_04() {
+        for (l, level) in sheet("04").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let parts: String = it
+                    .parts
+                    .iter()
+                    .flatten()
+                    .map(|p| match p {
+                        typst::Part::Text { t } => t.clone(),
+                        typst::Part::Math { node } => node.text(),
+                    })
+                    .collect();
+                println!("\n## {} {}) {parts}", level.name, letter(i));
+                for s in solution("04", l, i).unwrap() {
+                    let show = match &s.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", s.say);
                 }
             }
         }

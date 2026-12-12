@@ -6,6 +6,7 @@ use crate::engine::cell::{Cell, CellState, Sign};
 use crate::engine::expr::Op;
 use crate::engine::lesson::{Frac, Lesson, Topic};
 use crate::engine::oficina::node::Node;
+use crate::engine::oficina::typst::Part;
 use crate::engine::oficina::{Step, Topic as Sheet};
 use crate::engine::ops::Module;
 use crate::engine::scene::{Equation, Game, Known, Level, Opened, Scene, Status, Verdict};
@@ -440,7 +441,9 @@ pub struct LessonDto {
 pub struct SheetDto {
     pub id: String,
     pub title: String,
-    pub intro: String,
+    pub intro: Vec<Part>,
+    /// A tabela de consulta (a primeira linha é o cabeçalho), se a lista tiver uma.
+    pub table: Option<Vec<Vec<Node>>>,
     pub levels: Vec<SheetLevelDto>,
 }
 
@@ -455,6 +458,8 @@ pub struct SheetItemDto {
     pub node: Node,
     /// "com n par", "com n ∈ ℕ"; vazio se não houver.
     pub cond: String,
+    /// O enunciado com texto e contas, no lugar de `node` e `cond`.
+    pub parts: Option<Vec<Part>>,
 }
 
 impl From<&Sheet> for SheetDto {
@@ -462,7 +467,8 @@ impl From<&Sheet> for SheetDto {
         SheetDto {
             id: t.id.to_string(),
             title: t.sheet.title.clone(),
-            intro: t.sheet.intro.clone(),
+            intro: t.sheet.intro_parts.clone(),
+            table: t.sheet.table.clone(),
             levels: t
                 .sheet
                 .levels
@@ -475,6 +481,7 @@ impl From<&Sheet> for SheetDto {
                         .map(|i| SheetItemDto {
                             node: i.node.clone(),
                             cond: i.cond_text.clone(),
+                            parts: i.parts.clone(),
                         })
                         .collect(),
                 })

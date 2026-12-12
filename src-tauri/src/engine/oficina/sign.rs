@@ -107,6 +107,14 @@ fn exp_has_n(node: &Node) -> bool {
             items.iter().any(exp_has_n)
         }
         Node::Frac { num, den } => exp_has_n(num) || exp_has_n(den),
+        // Só nas listas de vetores, que não passam por aqui.
+        Node::Gt { .. }
+        | Node::Sub { .. }
+        | Node::Bold { .. }
+        | Node::Abs { .. }
+        | Node::Deg { .. }
+        | Node::Tuple { .. }
+        | Node::Fun { .. } => false,
     }
 }
 
@@ -208,6 +216,13 @@ pub fn sign(node: &Node, c: Case) -> Result<Sign, String> {
         Node::Sum { .. } | Node::Eq { .. } => {
             return Err("o sinal de uma soma depende dos valores".into());
         }
+        Node::Gt { .. }
+        | Node::Sub { .. }
+        | Node::Bold { .. }
+        | Node::Abs { .. }
+        | Node::Deg { .. }
+        | Node::Tuple { .. }
+        | Node::Fun { .. } => return Err("não é uma conta de sinais".into()),
     })
 }
 
@@ -239,6 +254,13 @@ fn plain(n: &Node) -> bool {
         Node::Pow { base, .. } => plain(base),
         Node::Frac { num, den } => plain(num) && plain(den),
         Node::Eq { .. } => false,
+        Node::Gt { .. }
+        | Node::Sub { .. }
+        | Node::Bold { .. }
+        | Node::Abs { .. }
+        | Node::Deg { .. }
+        | Node::Tuple { .. }
+        | Node::Fun { .. } => false,
     }
 }
 
@@ -758,6 +780,13 @@ impl Node {
             }
             Node::Pow { base, .. } => base.has_var_any(),
             Node::Frac { num, den } => num.has_var_any() || den.has_var_any(),
+            Node::Gt { .. }
+            | Node::Sub { .. }
+            | Node::Bold { .. }
+            | Node::Abs { .. }
+            | Node::Deg { .. }
+            | Node::Tuple { .. }
+            | Node::Fun { .. } => true,
         }
     }
 }

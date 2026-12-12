@@ -11,6 +11,8 @@ const READY = [
   ["02 - gabarito.typ", "02-gabarito.typ"],
   ["03 - Produtos notáveis.typ", "03-lista.typ"],
   ["03 - gabarito.typ", "03-gabarito.typ"],
+  ["04 - Componentes.typ", "04-lista.typ"],
+  ["04 - gabarito.typ", "04-gabarito.typ"],
 ];
 
 for (const [src, dst] of READY) {

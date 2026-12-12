@@ -183,6 +183,7 @@ impl Poly {
             Node::Frac { .. } | Node::Root { .. } | Node::Eq { .. } => {
                 Err("frações e raízes não entram aqui".into())
             }
+            _ => Err(format!("{} não é um polinômio", n.text())),
         }
     }
 

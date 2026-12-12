@@ -1,7 +1,7 @@
 <script lang="ts">
   import { mathml } from "$lib/math";
   import { oficina } from "$lib/oficina.svelte";
-  import type { Show } from "$lib/types";
+  import type { Part, Show } from "$lib/types";
 
   const sheet = $derived(oficina.current);
   const item = $derived(oficina.item);
@@ -55,16 +55,38 @@
   {/if}
 {/snippet}
 
+{#snippet text(ps: Part[])}
+  {#each ps as p, i (i)}{#if p.k === "text"}{p.t}{:else}{@html mathml(p.node)}{/if}{/each}
+{/snippet}
+
 <section class="oficina">
   {#if sheet && item}
     <header>
       <span class="where">{sheet.title} · {sheet.levels[oficina.level].name}</span>
-      <p class="intro">{sheet.intro}</p>
+      <p class="intro">{@render text(sheet.intro)}</p>
     </header>
-    <div class="item">
-      <span class="letter">{oficina.letter})</span>
-      <div class="expr">{@html mathml(item.node, true)}</div>
-      {#if item.cond}<span class="cond">{item.cond}</span>{/if}
+    <div class="top">
+      <div class="item">
+        <span class="letter">{oficina.letter})</span>
+        {#if item.parts}
+          <p class="statement">{@render text(item.parts)}</p>
+        {:else}
+          <div class="expr">{@html mathml(item.node, true)}</div>
+          {#if item.cond}<span class="cond">{item.cond}</span>{/if}
+        {/if}
+      </div>
+      {#if sheet.table}
+        <table class="table" title="Tabela de consulta">
+          <thead>
+            <tr>{#each sheet.table[0] as cell, c (c)}<th>{@html mathml(cell)}</th>{/each}</tr>
+          </thead>
+          <tbody>
+            {#each sheet.table.slice(1) as row, r (r)}
+              <tr>{#each row as cell, c (c)}<td>{@html mathml(cell)}</td>{/each}</tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
     </div>
     <nav class="controls">
       <button onclick={() => oficina.move(-1)} disabled={oficina.index === 0} title="Item anterior (←)">◀</button>
@@ -151,8 +173,35 @@
     font-size: 22px;
     font-weight: 600;
   }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 18px;
+  }
   .expr {
     font-size: 40px;
+  }
+  .statement {
+    max-width: 640px;
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.5;
+  }
+  .table {
+    border-collapse: collapse;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  .table th,
+  .table td {
+    padding: 2px 10px;
+    border: 1px solid var(--line);
+    text-align: center;
+  }
+  .table th {
+    color: var(--text);
   }
   .expr :global(math) {
     margin: 0;
