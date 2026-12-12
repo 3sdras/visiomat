@@ -1,10 +1,10 @@
-# Especificação — Visiomat v6 (M24–M25 Lentes) — RASCUNHO
+# Especificação — Visiomat v6 (M27–M28 Lentes) — RASCUNHO
 
 Delta sobre a v5. O que não está aqui continua valendo. Os itens marcados **A decidir** esperam resposta antes
-de começar o M24.
+de começar o M27.
 
 ## 1. O que muda
-- Um sexto botão de módulo, **Lentes**: um jogo de classificação. Cada número aparece como uma criatura; o aluno
+- Um sétimo botão de módulo, **Lentes**: um jogo de classificação. Cada número aparece como uma criatura; o aluno
   olha a criatura por lentes que rearrumam o corpo dela e a põe na gaveta certa ("par", "primo"…). Acertou, a
   criatura entra no **Álbum** com o que foi descoberto.
 - Propriedades de números (par e ímpar, primo e composto, múltiplos, quadrados) ficam só aqui; a cena não muda.
@@ -28,14 +28,14 @@ de começar o M24.
 ## 3. Lentes
 Cada lente é um pedido ao Rust: `lens(n, kind)` → a arrumação (posição de cada glóbulo numa grade, grupos e
 sobras) e uma frase curta do que se vê, sem dizer a classificação.
-- **M24:**
+- **M27:**
   - **Pares:** junta de dois em dois, em colunas; a sobra (se houver) fica sozinha, destacada. "Sobrou 1." ou
     "Não sobrou nenhum."
   - **Retângulos:** mostra uma por uma as arrumações em retângulo com pelo menos 2 linhas e 2 colunas (setas
     ◀ ▶ para trocar; 12 tem 2 × 6, 3 × 4, 4 × 3, 6 × 2). Se não houver nenhuma, mostra a única que cabe: a
     fila. "Só cabe em fila."
   - O **1**: um glóbulo sozinho não forma fila nem retângulo; as duas lentes mostram isso.
-- **M25:**
+- **M28:**
   - **Fileiras de k** (k de 3 a 10, escolhido na lente): arruma em fileiras de k e mostra a sobra.
   - **Quadrado:** tenta o quadrado; se não fecha, mostra o maior quadrado e o que sobra (ou falta).
 - Trocar de lente desfaz a anterior com o mesmo movimento ao contrário. A lente não muda nada no número.
@@ -51,8 +51,8 @@ sobras) e uma frase curta do que se vê, sem dizer a classificação.
 - **Eixos e níveis (A decidir a faixa):**
   1. Par × Ímpar (1 a 20).
   2. Primo × Composto × "Nem um nem outro" (só o 1) (1 a 30).
-  3. Múltiplo de 3 × Não é; Múltiplo de 5 × Não é (M25).
-  4. Quadrado × Não é (M25).
+  3. Múltiplo de 3 × Não é; Múltiplo de 5 × Não é (M28).
+  4. Quadrado × Não é (M28).
 - **A decidir — rodada:** 8 criaturas por rodada, sorteadas pelo Rust com semente, sem repetir na rodada e
   garantindo as duas gavetas.
 
