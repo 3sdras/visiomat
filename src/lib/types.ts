@@ -210,6 +210,10 @@ export type MathNode =
   | { k: "rel"; items: MathNode[]; ops: string[] }
   /** Alternativas: `x = −4 ou x = 4`. */
   | { k: "or"; items: MathNode[] }
+  /** Composição: `f∘g`. */
+  | { k: "compose"; items: MathNode[] }
+  /** Contas lado a lado: `x ≠ −2 e x ≠ 2`. */
+  | { k: "list"; items: MathNode[]; sep: string }
   /** Logaritmo: `log₂ 8`. */
   | { k: "log"; base: MathNode; arg: MathNode }
   /** Intervalo: `[0, 2π]`; `left`/`right`: a ponta entra. */

@@ -1,6 +1,7 @@
 //! Oficina (ESPEC-v7): as listas do professor e a solução passo a passo de cada item.
 
 pub mod abs;
+pub mod compose;
 pub mod expand;
 pub mod expo;
 pub mod expolog;
@@ -73,6 +74,11 @@ const SOURCES: &[(&str, &str, &str)] = &[
         include_str!("../../../data/oficina/09.1-lista.typ"),
         include_str!("../../../data/oficina/09.1-gabarito.typ"),
     ),
+    (
+        "10",
+        include_str!("../../../data/oficina/10-lista.typ"),
+        include_str!("../../../data/oficina/10-gabarito.typ"),
+    ),
 ];
 
 /// Um passo da solução: a frase, o que mostrar e, se houver, o porquê desenrolado.
@@ -114,7 +120,7 @@ pub struct Chip {
 
 /// Listas cujos itens são enunciados com texto e várias contas.
 fn mixed(id: &str) -> bool {
-    matches!(id, "04" | "07" | "08" | "09" | "09.1")
+    matches!(id, "04" | "07" | "08" | "09" | "09.1" | "10")
 }
 
 pub struct Topic {
@@ -154,6 +160,7 @@ pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, St
         "08" => ident::solve(it).map(|(_, steps)| steps),
         "09" => expolog::solve_exp(it).map(|(_, steps)| steps),
         "09.1" => expolog::solve_log(it).map(|(_, steps)| steps),
+        "10" => compose::solve(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
 }
@@ -623,6 +630,71 @@ mod tests {
             for (i, it) in level.items.iter().enumerate() {
                 println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
                 for st in solution("08", l, i).unwrap() {
+                    let show = match &st.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", st.say);
+                    if let Some(w) = st.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compositions_match_the_teachers_answers() {
+        let s = sheet("10");
+        assert_eq!(s.title, "Funções compostas");
+        let key = raw_sheet(source("10"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = compose::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                match compose::solve(it) {
+                    Ok((got, steps)) => {
+                        if got != want {
+                            bad.push(format!(
+                                "{}, {}) {}: {} ≠ {}",
+                                level.name,
+                                letter(i),
+                                it.node.text(),
+                                compose::answer_text(&got),
+                                compose::answer_text(&want)
+                            ));
+                        }
+                        assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                        for st in &steps {
+                            let all = format!("{} {}", st.say, st.why.clone().unwrap_or_default());
+                            assert!(
+                                !all.contains('{') && !all.contains("  ") && !all.contains("+ −") && !all.contains(" ."),
+                                "{}, {}): {all}",
+                                level.name,
+                                letter(i)
+                            );
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}, {}) {}: {e}", level.name, letter(i), it.node.text())),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_10 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_10() {
+        for (l, level) in sheet("10").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
+                for st in solution("10", l, i).unwrap() {
                     let show = match &st.show {
                         Some(Show::Math { node }) => format!("   [{}]", node.text()),
                         Some(Show::Lines { nodes }) => format!(

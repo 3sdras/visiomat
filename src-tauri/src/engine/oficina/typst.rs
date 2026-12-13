@@ -75,8 +75,18 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
         table: None,
         levels: Vec::new(),
     };
+    // Dentro de um `#let nome(...) = grid(` de várias linhas (a lista 10), até o `)` que fecha.
+    let mut in_let = false;
     for line in src.lines() {
         let t = line.trim();
+        if in_let {
+            in_let = t != ")";
+            continue;
+        }
+        if t.starts_with("#let ") && t.ends_with('(') {
+            in_let = true;
+            continue;
+        }
         if let Some(title) = t.strip_prefix("= ") {
             sheet.title = plain_title(title);
         } else if t.len() > 2 && t.starts_with('*') && t.ends_with('*') && !t.trim_matches('*').ends_with(':') {
@@ -86,7 +96,7 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
             });
         } else if let Some(item) = t.strip_prefix("+ ") {
             if let Some(level) = sheet.levels.last_mut() {
-                level.items.push(item.trim().to_string());
+                level.items.push(unmacro(item.trim()));
             }
         } else if !sheet.title.is_empty() && sheet.levels.is_empty() && !t.is_empty() && !t.starts_with('#') {
             // Várias linhas (as fórmulas da lista 08): uma por linha, sem o negrito dos subtítulos.
@@ -97,6 +107,45 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
         }
     }
     sheet
+}
+
+/// Os enunciados da lista 10: `#enunciado([A], [B], [C])` → `A, B: C`; `#enunciado-uma([A], [B])` → `A, B`.
+fn unmacro(s: &str) -> String {
+    let (rest, one) = match (s.strip_prefix("#enunciado-uma("), s.strip_prefix("#enunciado(")) {
+        (Some(r), _) => (r, true),
+        (_, Some(r)) => (r, false),
+        _ => return s.to_string(),
+    };
+    // Os argumentos `[...]` do primeiro nível; dentro de `$...$` os colchetes são da conta.
+    let mut args = Vec::new();
+    let (mut depth, mut math, mut cur) = (0, false, String::new());
+    for c in rest.chars() {
+        match c {
+            '$' => math = !math,
+            '[' if !math => {
+                depth += 1;
+                if depth == 1 {
+                    continue;
+                }
+            }
+            ']' if !math => {
+                depth -= 1;
+                if depth == 0 {
+                    args.push(std::mem::take(&mut cur).trim().to_string());
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        if depth > 0 {
+            cur.push(c);
+        }
+    }
+    match (one, args.as_slice()) {
+        (true, [a, b]) => format!("{a}, {b}"),
+        (false, [a, b, c]) => format!("{a}, {b}: {c}"),
+        _ => s.to_string(),
+    }
 }
 
 /// `Produtos notáveis #text(size: 0.6em)[(ou não!)]` → `Produtos notáveis (ou não!)`.
@@ -275,7 +324,7 @@ fn tokens(s: &str) -> Result<Vec<Tok>, String> {
         } else if c == '∄' {
             out.push(Tok::Word(c.to_string()));
             i += 1;
-        } else if "()[]^-+/,|_=<>!°".contains(c) {
+        } else if "()[]^-+/,|_=<>!°∘".contains(c) {
             out.push(Tok::Sym(c));
             i += 1;
         } else {
@@ -424,8 +473,22 @@ impl Parser {
         }
     }
 
+    /// `f∘g∘h`: a composição prende mais que o produto.
+    fn composed(&mut self) -> Result<Node, String> {
+        let first = self.factor()?;
+        if !self.sym('∘') {
+            return Ok(first);
+        }
+        let mut items = vec![first];
+        while self.sym('∘') {
+            self.at += 1;
+            items.push(self.factor()?);
+        }
+        Ok(Node::Compose { items })
+    }
+
     fn product(&mut self) -> Result<Node, String> {
-        let mut items = vec![self.factor()?];
+        let mut items = vec![self.composed()?];
         let mut dots = Vec::new();
         loop {
             if self.peek() == Some(&Tok::Word("dot".into())) {
@@ -436,7 +499,7 @@ impl Parser {
             } else {
                 break;
             }
-            items.push(self.factor()?);
+            items.push(self.composed()?);
         }
         Ok(if dots.is_empty() {
             items.remove(0)
@@ -544,6 +607,12 @@ impl Parser {
                 "RR" => Ok(Node::Var { v: 'ℝ' }),
                 "pi" => Ok(Node::Var { v: 'π' }),
                 "infinity" => Ok(Node::Var { v: '∞' }),
+                "abs" => {
+                    self.expect('(')?;
+                    let e = self.sum()?;
+                    self.expect(')')?;
+                    Ok(Node::Abs { e: Box::new(e) })
+                }
                 "log" => {
                     self.expect('_')?;
                     let base = self.primary()?;

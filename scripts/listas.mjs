@@ -21,6 +21,8 @@ const READY = [
   ["07 - gabarito.typ", "07-gabarito.typ"],
   ["08 - Identidades trigonométricas.typ", "08-lista.typ"],
   ["08 - gabarito.typ", "08-gabarito.typ"],
+  ["10 - Funções compostas.typ", "10-lista.typ"],
+  ["10 - gabarito.typ", "10-gabarito.typ"],
 ];
 
 /**

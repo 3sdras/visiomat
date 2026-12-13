@@ -61,6 +61,15 @@ pub enum Node {
     Or {
         items: Vec<Node>,
     },
+    /// Composição: `f∘g`.
+    Compose {
+        items: Vec<Node>,
+    },
+    /// Várias contas lado a lado: `x ≠ −2 e x ≠ 2`, `√(x + 4), x ≥ −4`.
+    List {
+        items: Vec<Node>,
+        sep: String,
+    },
     /// Logaritmo: `log₂ 8`, `log₂(x − 1)`.
     Log {
         base: Box<Node>,
@@ -145,6 +154,7 @@ impl Node {
             | Node::Or { items } => items.iter().any(|i| i.has_var(c)),
             Node::Gt { a, b } | Node::Interval { a, b, .. } => a.has_var(c) || b.has_var(c),
             Node::Log { base, arg } => base.has_var(c) || arg.has_var(c),
+            Node::Compose { items } | Node::List { items, .. } => items.iter().any(|i| i.has_var(c)),
             Node::Sub { base, sub } => base.has_var(c) || sub.has_var(c),
             Node::Fun { arg, .. } => arg.has_var(c),
             Node::Pow { base, exp } => base.has_var(c) || exp.has_var(c),
@@ -234,6 +244,8 @@ impl Node {
                 "({})",
                 items.iter().map(|i| i.text()).collect::<Vec<_>>().join(", ")
             ),
+            Node::Compose { items } => items.iter().map(|i| i.text()).collect::<Vec<_>>().join("∘"),
+            Node::List { items, sep } => items.iter().map(|i| i.text()).collect::<Vec<_>>().join(sep),
             Node::Log { base, arg } => {
                 let b: String = base
                     .text()

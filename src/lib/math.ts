@@ -62,6 +62,10 @@ function row(n: MathNode, slash = false): string {
       return paren(n.items.map((it) => row(it, slash)).join(mo(",")));
     case "fun":
       return `<mrow><mi>${n.name}</mi>${n.arg.k === "group" ? "" : `<mspace width="0.2em"></mspace>`}${row(n.arg, slash)}</mrow>`;
+    case "compose":
+      return `<mrow>${n.items.map((it) => row(it, slash)).join(mo("∘"))}</mrow>`;
+    case "list":
+      return `<mrow>${n.items.map((it) => row(it, slash)).join(`<mtext>${esc(n.sep).replace(/ /g, "&#160;")}</mtext>`)}</mrow>`;
     case "log":
       return `<mrow><msub><mi>log</mi><mrow>${row(n.base, true)}</mrow></msub>${n.arg.k === "group" ? "" : `<mspace width="0.2em"></mspace>`}${row(n.arg, slash)}</mrow>`;
     case "interval":
