@@ -31,6 +31,15 @@ pub enum Val {
     No { real: bool },
 }
 
+/// O número, quando a resposta é um só (a lista 09 usa as potências do tópico 05).
+pub fn number(v: &Val) -> Option<Q> {
+    match v {
+        Val::Terms(ts) if ts.is_empty() => Some(Q::ZERO),
+        Val::Terms(ts) if ts.len() == 1 && ts[0].ex.is_empty() => Some(ts[0].c),
+        _ => None,
+    }
+}
+
 enum Fail {
     No { real: bool },
     Bad(String),

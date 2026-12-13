@@ -3,7 +3,7 @@ import type { MathNode } from "./types";
 /** Entre fatores: o ponto, ou um espaço antes de `sen x`. */
 function sep(dot: boolean, it: MathNode): string {
   if (dot) return mo("·");
-  const fun = it.k === "fun" || (it.k === "pow" && it.base.k === "fun");
+  const fun = it.k === "fun" || it.k === "log" || (it.k === "pow" && it.base.k === "fun");
   return fun ? `<mspace width="0.2em"></mspace>` : "";
 }
 
@@ -62,6 +62,8 @@ function row(n: MathNode, slash = false): string {
       return paren(n.items.map((it) => row(it, slash)).join(mo(",")));
     case "fun":
       return `<mrow><mi>${n.name}</mi>${n.arg.k === "group" ? "" : `<mspace width="0.2em"></mspace>`}${row(n.arg, slash)}</mrow>`;
+    case "log":
+      return `<mrow><msub><mi>log</mi><mrow>${row(n.base, true)}</mrow></msub>${n.arg.k === "group" ? "" : `<mspace width="0.2em"></mspace>`}${row(n.arg, slash)}</mrow>`;
     case "interval":
       return `<mrow>${mo(n.left ? "[" : "(")}${row(n.a, slash)}${mo(",")}${row(n.b, slash)}${mo(n.right ? "]" : ")")}</mrow>`;
   }

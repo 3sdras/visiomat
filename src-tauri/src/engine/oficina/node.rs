@@ -61,6 +61,11 @@ pub enum Node {
     Or {
         items: Vec<Node>,
     },
+    /// Logaritmo: `log₂ 8`, `log₂(x − 1)`.
+    Log {
+        base: Box<Node>,
+        arg: Box<Node>,
+    },
     /// Intervalo: `[0, 2π]`; `left`/`right` dizem se a ponta entra.
     Interval {
         a: Box<Node>,
@@ -109,7 +114,7 @@ impl Node {
     /// `sen x` ou `sen²x`: entre dois fatores assim vai um espaço.
     pub fn is_fun(&self) -> bool {
         match self {
-            Node::Fun { .. } => true,
+            Node::Fun { .. } | Node::Log { .. } => true,
             Node::Pow { base, .. } => matches!(**base, Node::Fun { .. }),
             _ => false,
         }
@@ -139,6 +144,7 @@ impl Node {
             | Node::Rel { items, .. }
             | Node::Or { items } => items.iter().any(|i| i.has_var(c)),
             Node::Gt { a, b } | Node::Interval { a, b, .. } => a.has_var(c) || b.has_var(c),
+            Node::Log { base, arg } => base.has_var(c) || arg.has_var(c),
             Node::Sub { base, sub } => base.has_var(c) || sub.has_var(c),
             Node::Fun { arg, .. } => arg.has_var(c),
             Node::Pow { base, exp } => base.has_var(c) || exp.has_var(c),
@@ -228,6 +234,19 @@ impl Node {
                 "({})",
                 items.iter().map(|i| i.text()).collect::<Vec<_>>().join(", ")
             ),
+            Node::Log { base, arg } => {
+                let b: String = base
+                    .text()
+                    .chars()
+                    .map(|c| match c {
+                        '0'..='9' => char::from_u32(0x2080 + c.to_digit(10).unwrap_or(0)).unwrap_or(c),
+                        'a' => 'ₐ',
+                        c => c,
+                    })
+                    .collect();
+                let sep = if matches!(**arg, Node::Group { .. }) { "" } else { " " };
+                format!("log{b}{sep}{}", arg.text())
+            }
             Node::Fun { name, arg } => match **arg {
                 Node::Group { .. } => format!("{name}{}", arg.text()),
                 _ => format!("{name} {}", arg.text()),
@@ -281,6 +300,8 @@ fn superscript(c: char) -> Option<char> {
         '(' => '⁽',
         ')' => '⁾',
         'n' => 'ⁿ',
+        'x' => 'ˣ',
+        'y' => 'ʸ',
         _ => return None,
     })
 }

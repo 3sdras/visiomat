@@ -3,6 +3,7 @@
 pub mod abs;
 pub mod expand;
 pub mod expo;
+pub mod expolog;
 pub mod ident;
 pub mod mono;
 pub mod node;
@@ -62,6 +63,16 @@ const SOURCES: &[(&str, &str, &str)] = &[
         include_str!("../../../data/oficina/08-lista.typ"),
         include_str!("../../../data/oficina/08-gabarito.typ"),
     ),
+    (
+        "09",
+        include_str!("../../../data/oficina/09-lista.typ"),
+        include_str!("../../../data/oficina/09-gabarito.typ"),
+    ),
+    (
+        "09.1",
+        include_str!("../../../data/oficina/09.1-lista.typ"),
+        include_str!("../../../data/oficina/09.1-gabarito.typ"),
+    ),
 ];
 
 /// Um passo da solução: a frase, o que mostrar e, se houver, o porquê desenrolado.
@@ -103,7 +114,7 @@ pub struct Chip {
 
 /// Listas cujos itens são enunciados com texto e várias contas.
 fn mixed(id: &str) -> bool {
-    matches!(id, "04" | "07" | "08")
+    matches!(id, "04" | "07" | "08" | "09" | "09.1")
 }
 
 pub struct Topic {
@@ -141,6 +152,8 @@ pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, St
         "06" => abs::solve(it).map(|(_, steps)| steps),
         "07" => trig::solve(it).map(|(_, steps)| steps),
         "08" => ident::solve(it).map(|(_, steps)| steps),
+        "09" => expolog::solve_exp(it).map(|(_, steps)| steps),
+        "09.1" => expolog::solve_log(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
 }
@@ -610,6 +623,136 @@ mod tests {
             for (i, it) in level.items.iter().enumerate() {
                 println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
                 for st in solution("08", l, i).unwrap() {
+                    let show = match &st.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", st.say);
+                    if let Some(w) = st.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exponentials_match_the_teachers_answers() {
+        let s = sheet("09");
+        assert_eq!(s.title, "Função exponencial");
+        let key = raw_sheet(source("09"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = expolog::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                match expolog::solve_exp(it) {
+                    Ok((got, steps)) => {
+                        if got != want {
+                            bad.push(format!(
+                                "{}, {}) {}: {} ≠ {}",
+                                level.name,
+                                letter(i),
+                                it.node.text(),
+                                expolog::answer_text(&got),
+                                expolog::answer_text(&want)
+                            ));
+                        }
+                        assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                        for st in &steps {
+                            let all = format!("{} {}", st.say, st.why.clone().unwrap_or_default());
+                            assert!(
+                                !all.contains('{') && !all.contains("  ") && !all.contains("+ −") && !all.contains(" ."),
+                                "{}, {}): {all}",
+                                level.name,
+                                letter(i)
+                            );
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}, {}) {}: {e}", level.name, letter(i), it.node.text())),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_09 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_09() {
+        for (l, level) in sheet("09").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
+                for st in solution("09", l, i).unwrap() {
+                    let show = match &st.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", st.say);
+                    if let Some(w) = st.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn logarithms_match_the_teachers_answers() {
+        let s = sheet("09.1");
+        assert_eq!(s.title, "Logaritmos");
+        let key = raw_sheet(source("09.1"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = expolog::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                match expolog::solve_log(it) {
+                    Ok((got, steps)) => {
+                        if got != want {
+                            bad.push(format!(
+                                "{}, {}) {}: {} ≠ {}",
+                                level.name,
+                                letter(i),
+                                it.node.text(),
+                                expolog::answer_text(&got),
+                                expolog::answer_text(&want)
+                            ));
+                        }
+                        assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                        for st in &steps {
+                            let all = format!("{} {}", st.say, st.why.clone().unwrap_or_default());
+                            assert!(
+                                !all.contains('{') && !all.contains("  ") && !all.contains("+ −") && !all.contains(" ."),
+                                "{}, {}): {all}",
+                                level.name,
+                                letter(i)
+                            );
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}, {}) {}: {e}", level.name, letter(i), it.node.text())),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_09_1 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_09_1() {
+        for (l, level) in sheet("09.1").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
+                for st in solution("09.1", l, i).unwrap() {
                     let show = match &st.show {
                         Some(Show::Math { node }) => format!("   [{}]", node.text()),
                         Some(Show::Lines { nodes }) => format!(

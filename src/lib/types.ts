@@ -210,6 +210,8 @@ export type MathNode =
   | { k: "rel"; items: MathNode[]; ops: string[] }
   /** Alternativas: `x = −4 ou x = 4`. */
   | { k: "or"; items: MathNode[] }
+  /** Logaritmo: `log₂ 8`. */
+  | { k: "log"; base: MathNode; arg: MathNode }
   /** Intervalo: `[0, 2π]`; `left`/`right`: a ponta entra. */
   | { k: "interval"; a: MathNode; b: MathNode; left: boolean; right: boolean }
   /** Índice: `vₓ`. */

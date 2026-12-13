@@ -1,5 +1,5 @@
 // Copia as listas prontas da pasta do professor para o app (ESPEC-v7 §2).
-import { copyFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
 const FROM = "../disciplinas/Calculo-Matematica/listas/Listas - Visiomat";
 const TO = "src-tauri/data/oficina";
@@ -23,7 +23,27 @@ const READY = [
   ["08 - gabarito.typ", "08-gabarito.typ"],
 ];
 
+/**
+ * Arquivos com duas listas (09: exponencial e logaritmos): a segunda começa no `#v(2em, weak: true)`
+ * e o seu cabeçalho termina no `#v(1.2em, weak: true)`; vira um tópico à parte com o título dado.
+ */
+const SPLIT = [
+  ["09 - exponencial_logaritmo.typ", "09-lista.typ", "09.1-lista.typ", "Logaritmos"],
+  ["09 - gabarito.typ", "09-gabarito.typ", "09.1-gabarito.typ", "Gabarito: Logaritmos"],
+];
+
 for (const [src, dst] of READY) {
   copyFileSync(`${FROM}/${src}`, `${TO}/${dst}`);
   console.log(`${src} → ${TO}/${dst}`);
+}
+
+for (const [src, first, second, title] of SPLIT) {
+  const text = readFileSync(`${FROM}/${src}`, "utf8");
+  const cut = text.indexOf("#v(2em, weak: true)");
+  const head = "#v(1.2em, weak: true)";
+  const start = text.indexOf(head, cut);
+  if (cut < 0 || start < 0) throw new Error(`${src}: não achei a segunda lista`);
+  writeFileSync(`${TO}/${first}`, text.slice(0, cut));
+  writeFileSync(`${TO}/${second}`, `= ${title}\n` + text.slice(start + head.length));
+  console.log(`${src} → ${TO}/${first} + ${TO}/${second}`);
 }

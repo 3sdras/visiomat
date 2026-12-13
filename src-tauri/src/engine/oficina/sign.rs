@@ -112,6 +112,7 @@ fn exp_has_n(node: &Node) -> bool {
         | Node::Rel { .. }
         | Node::Or { .. }
         | Node::Interval { .. }
+            | Node::Log { .. }
         | Node::Sub { .. }
         | Node::Bold { .. }
         | Node::Abs { .. }
@@ -223,6 +224,7 @@ pub fn sign(node: &Node, c: Case) -> Result<Sign, String> {
         | Node::Rel { .. }
         | Node::Or { .. }
         | Node::Interval { .. }
+            | Node::Log { .. }
         | Node::Sub { .. }
         | Node::Bold { .. }
         | Node::Abs { .. }
@@ -264,6 +266,7 @@ fn plain(n: &Node) -> bool {
         | Node::Rel { .. }
         | Node::Or { .. }
         | Node::Interval { .. }
+            | Node::Log { .. }
         | Node::Sub { .. }
         | Node::Bold { .. }
         | Node::Abs { .. }
@@ -793,6 +796,7 @@ impl Node {
             | Node::Rel { .. }
             | Node::Or { .. }
             | Node::Interval { .. }
+            | Node::Log { .. }
             | Node::Sub { .. }
             | Node::Bold { .. }
             | Node::Abs { .. }

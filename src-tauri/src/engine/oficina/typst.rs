@@ -331,7 +331,24 @@ impl Parser {
     }
 
     /// `a = b = c`, `a > b` ou `a <= b`, `a != b`…
+    /// `a = b <=> c = d`: duas relações equivalentes.
     fn relation(&mut self) -> Result<Node, String> {
+        let r = self.relation1()?;
+        let iff = matches!(
+            (self.toks.get(self.at), self.toks.get(self.at + 1), self.toks.get(self.at + 2)),
+            (Some(Tok::Sym('<')), Some(Tok::Sym('=')), Some(Tok::Sym('>')))
+        );
+        if !iff {
+            return Ok(r);
+        }
+        self.at += 3;
+        Ok(Node::Rel {
+            items: vec![r, self.relation1()?],
+            ops: vec!["⇔".into()],
+        })
+    }
+
+    fn relation1(&mut self) -> Result<Node, String> {
         let first = self.sum()?;
         let op = match self.peek() {
             Some(Tok::Sym(c @ ('<' | '>' | '!'))) => *c,
@@ -527,6 +544,14 @@ impl Parser {
                 "RR" => Ok(Node::Var { v: 'ℝ' }),
                 "pi" => Ok(Node::Var { v: 'π' }),
                 "infinity" => Ok(Node::Var { v: '∞' }),
+                "log" => {
+                    self.expect('_')?;
+                    let base = self.primary()?;
+                    Ok(Node::Log {
+                        base: Box::new(base),
+                        arg: Box::new(self.power()?),
+                    })
+                }
                 "cos" | "sin" | "sen" | "tan" => {
                     // `sen^2 x`: o expoente vem antes do argumento.
                     let exp = if self.sym('^') {
