@@ -3,6 +3,7 @@
 pub mod abs;
 pub mod expand;
 pub mod expo;
+pub mod ident;
 pub mod mono;
 pub mod node;
 pub mod poly;
@@ -56,6 +57,11 @@ const SOURCES: &[(&str, &str, &str)] = &[
         include_str!("../../../data/oficina/07-lista.typ"),
         include_str!("../../../data/oficina/07-gabarito.typ"),
     ),
+    (
+        "08",
+        include_str!("../../../data/oficina/08-lista.typ"),
+        include_str!("../../../data/oficina/08-gabarito.typ"),
+    ),
 ];
 
 /// Um passo da solução: a frase, o que mostrar e, se houver, o porquê desenrolado.
@@ -97,7 +103,7 @@ pub struct Chip {
 
 /// Listas cujos itens são enunciados com texto e várias contas.
 fn mixed(id: &str) -> bool {
-    id == "04" || id == "07"
+    matches!(id, "04" | "07" | "08")
 }
 
 pub struct Topic {
@@ -134,6 +140,7 @@ pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, St
         "05" => expo::solve(it).map(|(_, steps)| steps),
         "06" => abs::solve(it).map(|(_, steps)| steps),
         "07" => trig::solve(it).map(|(_, steps)| steps),
+        "08" => ident::solve(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
 }
@@ -153,7 +160,10 @@ mod tests {
         for (id, list, _) in SOURCES {
             let s = typst::sheet(list, mixed(id)).unwrap_or_else(|e| panic!("lista {id}: {e}"));
             assert_eq!(s.levels.len(), 4);
-            assert!(s.levels.iter().all(|l| l.items.len() == 26));
+            // As listas novas têm 10 itens por nível.
+            let n = s.levels[0].items.len();
+            assert!(n == 26 || n == 10, "lista {id}: {n} itens");
+            assert!(s.levels.iter().all(|l| l.items.len() == n), "lista {id}");
         }
         assert_eq!(sheet01().title, "Jogo de sinais");
         assert!(sheet01().intro.starts_with("Determine o sinal"));
@@ -535,6 +545,71 @@ mod tests {
             for (i, it) in level.items.iter().enumerate() {
                 println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
                 for st in solution("07", l, i).unwrap() {
+                    let show = match &st.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", st.say);
+                    if let Some(w) = st.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn identities_match_the_teachers_answers() {
+        let s = sheet("08");
+        assert_eq!(s.title, "Identidades trigonométricas");
+        let key = raw_sheet(source("08"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = trig::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                match ident::solve(it) {
+                    Ok((got, steps)) => {
+                        if got != want {
+                            bad.push(format!(
+                                "{}, {}) {}: {} ≠ {}",
+                                level.name,
+                                letter(i),
+                                it.node.text(),
+                                trig::answer_text(&got),
+                                trig::answer_text(&want)
+                            ));
+                        }
+                        assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                        for st in &steps {
+                            let all = format!("{} {}", st.say, st.why.clone().unwrap_or_default());
+                            assert!(
+                                !all.contains('{') && !all.contains("  ") && !all.contains("+ −") && !all.contains(" ."),
+                                "{}, {}): {all}",
+                                level.name,
+                                letter(i)
+                            );
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}, {}) {}: {e}", level.name, letter(i), it.node.text())),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_08 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_08() {
+        for (l, level) in sheet("08").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
+                for st in solution("08", l, i).unwrap() {
                     let show = match &st.show {
                         Some(Show::Math { node }) => format!("   [{}]", node.text()),
                         Some(Show::Lines { nodes }) => format!(

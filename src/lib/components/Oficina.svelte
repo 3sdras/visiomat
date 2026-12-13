@@ -155,6 +155,7 @@
     margin: 0;
     color: var(--muted);
     font-size: 14px;
+    white-space: pre-line;
   }
   :global(.oficina math) {
     font-family: "STIX Two Math", math;

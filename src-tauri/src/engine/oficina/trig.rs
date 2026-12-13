@@ -198,7 +198,7 @@ pub(super) fn ang(a: Q) -> Node {
     if a.is_negative() { Node::minus(n) } else { n }
 }
 
-fn group(n: Node) -> Node {
+pub(super) fn group(n: Node) -> Node {
     Node::Group { e: Box::new(n) }
 }
 
@@ -215,7 +215,7 @@ pub(super) fn fnode(f: F, arg: Node) -> Node {
     }
 }
 
-fn fpow(f: F, arg: Node, k: u64) -> Node {
+pub(super) fn fpow(f: F, arg: Node, k: u64) -> Node {
     let n = fnode(f, arg);
     if k == 1 {
         n
@@ -227,45 +227,58 @@ fn fpow(f: F, arg: Node, k: u64) -> Node {
     }
 }
 
-/// `a·x + b·π` de um argumento: devolve `(a, b)`.
-pub(super) fn lin(n: &Node) -> Option<(Q, Q)> {
-    let add = |p: (Q, Q), q: (Q, Q), s: bool| -> Option<(Q, Q)> {
-        let f = |a: Q, b: Q| if s { a.checked_sub(b) } else { a.checked_add(b) };
-        Some((f(p.0, q.0)?, f(p.1, q.1)?))
-    };
+/// Os coeficientes de um argumento como `2x`, `a − b` ou `π/3 − x`; `'π'` guarda os múltiplos de π.
+pub(super) type Lin = std::collections::BTreeMap<char, Q>;
+
+const LETTERS: &str = "abxyπ";
+
+pub(super) fn args(n: &Node) -> Option<Lin> {
+    let scale = |l: Lin, c: Q| -> Option<Lin> { l.into_iter().map(|(k, v)| Some((k, v.checked_mul(c)?))).collect() };
     match n {
-        Node::Num { v: 0 } => Some((Q::ZERO, Q::ZERO)),
-        Node::Var { v: 'x' } => Some((Q::int(1), Q::ZERO)),
-        Node::Var { v: 'π' } => Some((Q::ZERO, Q::int(1))),
-        Node::Neg { e } => lin(e).map(|(a, b)| (-a, -b)),
-        Node::Group { e } => lin(e),
+        Node::Num { v: 0 } => Some(Lin::new()),
+        Node::Var { v } if LETTERS.contains(*v) => Some(Lin::from([(*v, Q::int(1))])),
+        Node::Neg { e } => scale(args(e)?, Q::int(-1)),
+        Node::Group { e } => args(e),
         Node::Sum { items, ops } => {
-            let mut r = lin(&items[0])?;
+            let mut r = args(&items[0])?;
             for (op, it) in ops.iter().zip(&items[1..]) {
-                r = add(r, lin(it)?, op != "+")?;
+                let sg = if op == "+" { Q::int(1) } else { Q::int(-1) };
+                for (k, v) in args(it)? {
+                    let e = r.entry(k).or_insert(Q::ZERO);
+                    *e = e.checked_add(v.checked_mul(sg)?)?;
+                }
             }
+            r.retain(|_, v| *v != Q::ZERO);
             Some(r)
         }
         Node::Mul { items, .. } => {
             let mut c = Q::int(1);
-            let mut part: Option<(Q, Q)> = None;
+            let mut part: Option<Lin> = None;
             for it in items {
                 match it {
                     Node::Num { v } => c = c.checked_mul(Q::int(i64::try_from(*v).ok()?))?,
-                    _ if part.is_none() => part = lin(it),
+                    _ if part.is_none() => part = args(it),
                     _ => return None,
                 }
             }
-            let (a, b) = part?;
-            Some((a.checked_mul(c)?, b.checked_mul(c)?))
+            scale(part?, c)
         }
         Node::Frac { num, den } => {
-            let (a, b) = lin(num)?;
             let d = R::of(den).ok()?.rational()?;
-            Some((qd(a, d).ok()?, qd(b, d).ok()?))
+            scale(args(num)?, qd(Q::int(1), d).ok()?)
         }
         _ => None,
     }
+}
+
+/// `a·x + b·π` de um argumento: devolve `(a, b)`.
+pub(super) fn lin(n: &Node) -> Option<(Q, Q)> {
+    let l = args(n)?;
+    if l.keys().any(|k| *k != 'x' && *k != 'π') {
+        return None;
+    }
+    let get = |k| l.get(&k).copied().unwrap_or(Q::ZERO);
+    Some((get('x'), get('π')))
 }
 
 /// Um ângulo sem x, em múltiplos de π.
@@ -285,6 +298,9 @@ fn first(r: Q) -> Option<(R, R)> {
         (0, _) => (R::int(1), R::int(0)),
         (1, 6) => (half(3), R::q(Q::new(1, 2))),
         (1, 4) => (half(2), half(2)),
+        // (√6 ± √2)/4: π/12 = π/4 − π/6.
+        (1, 12) => (R::rad(Q::new(1, 4), 6).add(&R::rad(Q::new(1, 4), 2)).ok()?, R::rad(Q::new(1, 4), 6).sub(&R::rad(Q::new(1, 4), 2)).ok()?),
+        (5, 12) => (R::rad(Q::new(1, 4), 6).sub(&R::rad(Q::new(1, 4), 2)).ok()?, R::rad(Q::new(1, 4), 6).add(&R::rad(Q::new(1, 4), 2)).ok()?),
         (1, 3) => (R::q(Q::new(1, 2)), half(3)),
         (1, 2) => (R::int(0), R::int(1)),
         _ => return None,
@@ -348,8 +364,8 @@ pub(super) fn value(f: F, a: Q) -> Result<Option<R>, String> {
 
 // ---------- Contas com valores ----------
 
-/// O valor de uma conta com funções trigonométricas, com x valendo `t·π`; `None` se não existe.
-pub(super) fn ev(n: &Node, t: Option<Q>) -> Result<Option<R>, String> {
+/// O valor de uma conta com funções trigonométricas, com cada letra de `env` valendo `t·π`; `None` se não existe.
+pub(super) fn ev(n: &Node, t: &[(char, Q)]) -> Result<Option<R>, String> {
     let some = |r: R| Ok(Some(r));
     match n {
         Node::Num { .. } => some(R::of(n)?),
@@ -358,12 +374,16 @@ pub(super) fn ev(n: &Node, t: Option<Q>) -> Result<Option<R>, String> {
         Node::Neg { e } => Ok(ev(e, t)?.map(|r| r.neg())),
         Node::Fun { name, arg } => {
             let f = F::of(name).ok_or("função estranha")?;
-            let (a, b) = lin(arg).ok_or_else(|| format!("não sei o ângulo {}", arg.text()))?;
-            let angle = match t {
-                Some(t) => qa(qm(a, t)?, b)?,
-                None if a == Q::ZERO => b,
-                None => return Err("conta com x".into()),
-            };
+            let l = args(arg).ok_or_else(|| format!("não sei o ângulo {}", arg.text()))?;
+            let mut angle = Q::ZERO;
+            for (k, c) in l {
+                let v = if k == 'π' {
+                    Q::int(1)
+                } else {
+                    t.iter().find(|p| p.0 == k).map(|p| p.1).ok_or("conta com letra")?
+                };
+                angle = qa(angle, qm(c, v)?)?;
+            }
             value(f, angle)
         }
         Node::Pow { base, exp } => {
@@ -421,9 +441,18 @@ const SAMPLES: [(i64, u64); 12] = [
 /// Duas expressões em x são iguais quando dão o mesmo em todos os ângulos de teste.
 pub(super) fn same_expr(a: &Node, b: &Node) -> bool {
     let mut hits = 0;
-    for (p, q) in SAMPLES {
-        let t = Some(Q::new(p, q));
-        match (ev(a, t), ev(b, t)) {
+    for i in 0..SAMPLES.len() {
+        // Cada letra com um ângulo diferente.
+        let t: Vec<(char, Q)> = LETTERS
+            .chars()
+            .filter(|c| *c != 'π')
+            .enumerate()
+            .map(|(j, c)| {
+                let (p, q) = SAMPLES[(i + 5 * j) % SAMPLES.len()];
+                (c, Q::new(p, q))
+            })
+            .collect();
+        match (ev(a, &t), ev(b, &t)) {
             (Ok(Some(u)), Ok(Some(v))) if u == v => hits += 1,
             (Ok(None), Ok(None)) => {}
             // Um valor que passa da tabela (sen²(2x) com x = π/12…) não decide.
@@ -436,7 +465,7 @@ pub(super) fn same_expr(a: &Node, b: &Node) -> bool {
 
 /// Onde está a conta: parênteses só quando precisa.
 #[derive(Clone, Copy, PartialEq)]
-enum At {
+pub(super) enum At {
     Free,
     /// Parcela depois da primeira, ou fator: só o negativo e a soma.
     Term,
@@ -445,7 +474,7 @@ enum At {
 }
 
 /// Troca cada função de um ângulo pelo valor; `None` se algum não existe.
-fn put(n: &Node, at: At) -> Result<Option<Node>, String> {
+pub(super) fn put(n: &Node, at: At) -> Result<Option<Node>, String> {
     let wrap = |v: &R| {
         let n = v.node();
         let need = match at {
@@ -457,7 +486,9 @@ fn put(n: &Node, at: At) -> Result<Option<Node>, String> {
     };
     let b = |e: &Node, at: At| -> Result<Option<Box<Node>>, String> { Ok(put(e, at)?.map(Box::new)) };
     Ok(Some(match n {
-        Node::Fun { .. } => match ev(n, None)? {
+        // Função de uma letra: fica como está.
+        Node::Fun { arg, .. } if args(arg).is_some_and(|l| l.keys().any(|k| *k != 'π')) => n.clone(),
+        Node::Fun { .. } => match ev(n, &[])? {
             Some(v) => wrap(&v),
             None => return Ok(None),
         },
@@ -540,7 +571,7 @@ fn norm(base: &[Q], step: Q) -> Vec<Q> {
     b
 }
 
-fn eq(a: Node, b: Node) -> Node {
+pub(super) fn eq(a: Node, b: Node) -> Node {
     Node::Eq { items: vec![a, b] }
 }
 
@@ -667,7 +698,7 @@ pub fn parse_answer(s: &str) -> Result<Answer, String> {
     let t = s.trim();
     match t {
         "não existe" => return Ok(Answer::None),
-        "par" | "ímpar" | "não" | "sim" => return Ok(Answer::Word(t.into())),
+        "par" | "ímpar" | "não" | "sim" | "não em geral" => return Ok(Answer::Word(t.into())),
         _ => {}
     }
     let m = t.trim_matches('$').trim();
@@ -696,7 +727,7 @@ pub fn parse_answer(s: &str) -> Result<Answer, String> {
         Node::Interval { a, b, .. } => Answer::Image(Some((R::of(a)?, R::of(b)?))),
         Node::Tuple { .. } => Answer::Open(vec![pi_interval(&n).ok_or("intervalo estranho")?]),
         Node::Deg { e } => Answer::Deg(R::of(e)?.rational().ok_or("grau estranho")?),
-        _ if n.has_var('x') => Answer::Expr(n),
+        _ if "abxy".chars().any(|c| n.has_var(c)) => Answer::Expr(n),
         _ if n.has_var('π') => Answer::Rad(angle(&n).ok_or("ângulo estranho")?),
         _ => Answer::Num(R::of(&n)?),
     })
@@ -830,7 +861,7 @@ pub(super) fn value_steps(f: F, a: Q, s: &mut Vec<Step>) -> Result<Option<R>, St
 }
 
 /// O texto e as contas de um enunciado.
-fn statement(it: &Item) -> (String, Vec<Node>) {
+pub(super) fn statement(it: &Item) -> (String, Vec<Node>) {
     let mut text = String::new();
     let mut maths = Vec::new();
     match &it.parts {
@@ -1125,7 +1156,8 @@ fn roots(f: F, v: &R) -> Result<Vec<Q>, String> {
         if quad(u).is_some_and(|(_, r)| first(r).is_none()) {
             continue;
         }
-        if value(f, u)?.as_ref() == Some(v) {
+        // tan(π/12) sai de uma divisão que R não faz: não é raiz da lista.
+        if value(f, u).ok().flatten().as_ref() == Some(v) {
             out.push(u);
         }
     }
@@ -1313,7 +1345,7 @@ fn signs(n: &Node, s: &mut Vec<Step>) -> Result<Answer, String> {
 }
 
 /// Uma conta só com ângulos da tabela.
-fn numeric(n: &Node, s: &mut Vec<Step>) -> Result<Answer, String> {
+pub(super) fn numeric(n: &Node, s: &mut Vec<Step>) -> Result<Answer, String> {
     let mut fs = Vec::new();
     funs(n, &mut fs);
     if fs.len() == 1 && matches!(n, Node::Fun { .. }) {
@@ -1334,7 +1366,7 @@ fn numeric(n: &Node, s: &mut Vec<Step>) -> Result<Answer, String> {
         }
     }
     s.push(step("Os valores da tabela.".into(), lines(ls), Some(TABLE_WHY)));
-    let v = ev(n, None)?.ok_or("conta que não existe")?;
+    let v = ev(n, &[])?.ok_or("conta que não existe")?;
     let sub = put(n, At::Free)?.ok_or("conta que não existe")?;
     s.push(step("Troque e faça a conta.".into(), math(chain(vec![sub, v.node()])), None));
     Ok(Answer::Num(v))

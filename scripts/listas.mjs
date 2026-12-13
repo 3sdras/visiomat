@@ -19,6 +19,8 @@ const READY = [
   ["06 - gabarito.typ", "06-gabarito.typ"],
   ["07 - Trigonometria essencial.typ", "07-lista.typ"],
   ["07 - gabarito.typ", "07-gabarito.typ"],
+  ["08 - Identidades trigonométricas.typ", "08-lista.typ"],
+  ["08 - gabarito.typ", "08-gabarito.typ"],
 ];
 
 for (const [src, dst] of READY) {

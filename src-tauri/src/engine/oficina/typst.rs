@@ -79,7 +79,7 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
         let t = line.trim();
         if let Some(title) = t.strip_prefix("= ") {
             sheet.title = plain_title(title);
-        } else if t.len() > 2 && t.starts_with('*') && t.ends_with('*') {
+        } else if t.len() > 2 && t.starts_with('*') && t.ends_with('*') && !t.trim_matches('*').ends_with(':') {
             sheet.levels.push(Level {
                 name: t.trim_matches('*').to_string(),
                 items: Vec::new(),
@@ -88,13 +88,12 @@ pub fn raw_sheet(src: &str) -> Sheet<String> {
             if let Some(level) = sheet.levels.last_mut() {
                 level.items.push(item.trim().to_string());
             }
-        } else if !sheet.title.is_empty()
-            && sheet.intro.is_empty()
-            && sheet.levels.is_empty()
-            && !t.is_empty()
-            && !t.starts_with('#')
-        {
-            sheet.intro = t.to_string();
+        } else if !sheet.title.is_empty() && sheet.levels.is_empty() && !t.is_empty() && !t.starts_with('#') {
+            // Várias linhas (as fórmulas da lista 08): uma por linha, sem o negrito dos subtítulos.
+            if !sheet.intro.is_empty() {
+                sheet.intro.push('\n');
+            }
+            sheet.intro.push_str(t.trim_matches('*'));
         }
     }
     sheet

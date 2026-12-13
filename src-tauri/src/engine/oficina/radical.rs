@@ -9,8 +9,8 @@ use crate::engine::q::Q;
 
 /// As raízes da base: 1, √2, √3, √6.
 const BASE: [u64; 4] = [1, 2, 3, 6];
-/// A ordem de escrever: `5√3 − 5`, `√3 + 1`.
-const ORDER: [usize; 4] = [2, 1, 3, 0];
+/// A ordem de escrever: `5√3 − 5`, `√3 + 1`, `(√6 + √2)/4`.
+const ORDER: [usize; 4] = [3, 2, 1, 0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct R {
@@ -217,6 +217,9 @@ impl R {
 }
 
 fn signed_sum(ts: &[(Q, usize)]) -> Node {
+    // Positivos primeiro: `(√6 − √2)/4`, não `(−√2 + √6)/4`.
+    let mut ts = ts.to_vec();
+    ts.sort_by_key(|t| t.0.is_negative());
     let mut items = Vec::new();
     let mut ops = Vec::new();
     for (j, (q, i)) in ts.iter().enumerate() {
