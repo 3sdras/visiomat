@@ -1,5 +1,12 @@
 import type { MathNode } from "./types";
 
+/** Entre fatores: o ponto, ou um espaço antes de `sen x`. */
+function sep(dot: boolean, it: MathNode): string {
+  if (dot) return mo("·");
+  const fun = it.k === "fun" || (it.k === "pow" && it.base.k === "fun");
+  return fun ? `<mspace width="0.2em"></mspace>` : "";
+}
+
 /** MathML de uma expressão da Oficina (ESPEC-v7 §2): o que o Typst desenha, sem mudar nada. */
 export function mathml(n: MathNode, display = false): string {
   return `<math${display ? ' display="block"' : ""}>${row(n)}</math>`;
@@ -20,10 +27,13 @@ function row(n: MathNode, slash = false): string {
     case "group":
       return paren(row(n.e, slash));
     case "mul":
-      return `<mrow>${n.items.map((it, i) => (i > 0 && n.dots[i - 1] ? mo("·") : "") + row(it, slash)).join("")}</mrow>`;
+      return `<mrow>${n.items.map((it, i) => (i > 0 ? sep(n.dots[i - 1], it) : "") + row(it, slash)).join("")}</mrow>`;
     case "sum":
       return `<mrow>${n.items.map((it, i) => (i > 0 ? mo(n.ops[i - 1]) : "") + row(it, slash)).join("")}</mrow>`;
     case "pow":
+      // `sen²x`: o expoente vai no nome da função.
+      if (n.base.k === "fun")
+        return `<mrow><msup><mi>${n.base.name}</mi><mrow>${row(n.exp, true)}</mrow></msup>${n.base.arg.k === "group" ? "" : `<mspace width="0.2em"></mspace>`}${row(n.base.arg, slash)}</mrow>`;
       return `<msup>${row(n.base, slash)}<mrow>${row(n.exp, true)}</mrow></msup>`;
     case "frac":
       if (slash) return `<mrow>${row(n.num, slash)}${mo("/")}${row(n.den, slash)}</mrow>`;
@@ -51,7 +61,9 @@ function row(n: MathNode, slash = false): string {
     case "tuple":
       return paren(n.items.map((it) => row(it, slash)).join(mo(",")));
     case "fun":
-      return `<mrow><mi>${n.name}</mi><mspace width="0.2em"></mspace>${row(n.arg, slash)}</mrow>`;
+      return `<mrow><mi>${n.name}</mi>${n.arg.k === "group" ? "" : `<mspace width="0.2em"></mspace>`}${row(n.arg, slash)}</mrow>`;
+    case "interval":
+      return `<mrow>${mo(n.left ? "[" : "(")}${row(n.a, slash)}${mo(",")}${row(n.b, slash)}${mo(n.right ? "]" : ")")}</mrow>`;
   }
 }
 

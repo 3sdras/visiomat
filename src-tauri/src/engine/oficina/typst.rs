@@ -276,7 +276,7 @@ fn tokens(s: &str) -> Result<Vec<Tok>, String> {
         } else if c == '∄' {
             out.push(Tok::Word(c.to_string()));
             i += 1;
-        } else if "()^-+/,|_=<>!°".contains(c) {
+        } else if "()[]^-+/,|_=<>!°".contains(c) {
             out.push(Tok::Sym(c));
             i += 1;
         } else {
@@ -493,6 +493,23 @@ impl Parser {
                 self.expect(')')?;
                 Ok(Node::Tuple { items })
             }
+            Some(Tok::Sym('[')) => {
+                let a = self.sum()?;
+                self.expect(',')?;
+                let b = self.sum()?;
+                let right = self.sym(']');
+                if !right {
+                    self.expect(')')?;
+                } else {
+                    self.at += 1;
+                }
+                Ok(Node::Interval {
+                    a: Box::new(a),
+                    b: Box::new(b),
+                    left: true,
+                    right,
+                })
+            }
             Some(Tok::Sym('|')) => {
                 self.abs += 1;
                 let e = self.sum()?;
@@ -509,10 +526,31 @@ impl Parser {
                 }
                 "theta" => Ok(Node::Var { v: 'θ' }),
                 "RR" => Ok(Node::Var { v: 'ℝ' }),
-                "cos" | "sin" | "tan" => Ok(Node::Fun {
-                    name: w.clone(),
-                    arg: Box::new(self.power()?),
-                }),
+                "pi" => Ok(Node::Var { v: 'π' }),
+                "infinity" => Ok(Node::Var { v: '∞' }),
+                "cos" | "sin" | "sen" | "tan" => {
+                    // `sen^2 x`: o expoente vem antes do argumento.
+                    let exp = if self.sym('^') {
+                        self.at += 1;
+                        match self.next() {
+                            Some(Tok::Num(v)) => Some(Node::num(v)),
+                            t => return Err(format!("expoente estranho: {t:?}")),
+                        }
+                    } else {
+                        None
+                    };
+                    let f = Node::Fun {
+                        name: w.clone(),
+                        arg: Box::new(self.power()?),
+                    };
+                    Ok(match exp {
+                        Some(e) => Node::Pow {
+                            base: Box::new(f),
+                            exp: Box::new(e),
+                        },
+                        None => f,
+                    })
+                }
                 "sqrt" | "destaque" => {
                     self.expect('(')?;
                     let e = self.sum()?;
@@ -617,7 +655,7 @@ mod tests {
     fn vectors_are_read() {
         assert_eq!(expr("|bold(v)|=6sqrt(2)").unwrap().text(), "|v| = 6√2");
         assert_eq!(expr("(v_x,v_y)=(5,5sqrt(3))").unwrap().text(), "(vₓ, vᵧ) = (5, 5√3)");
-        assert_eq!(expr("v_x=|bold(v)| cos theta").unwrap().text(), "vₓ = |v|cos θ");
+        assert_eq!(expr("v_x=|bold(v)| cos theta").unwrap().text(), "vₓ = |v| cos θ");
         assert_eq!(expr("tan 30°").unwrap().text(), "tan 30°");
         assert_eq!(expr("v_y>0").unwrap().text(), "vᵧ > 0");
         assert_eq!(expr("v_x-v_y").unwrap().text(), "vₓ − vᵧ");

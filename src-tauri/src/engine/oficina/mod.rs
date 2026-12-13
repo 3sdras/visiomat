@@ -8,6 +8,7 @@ pub mod node;
 pub mod poly;
 pub mod radical;
 pub mod sign;
+pub mod trig;
 pub mod typst;
 pub mod vector;
 
@@ -50,6 +51,11 @@ const SOURCES: &[(&str, &str, &str)] = &[
         include_str!("../../../data/oficina/06-lista.typ"),
         include_str!("../../../data/oficina/06-gabarito.typ"),
     ),
+    (
+        "07",
+        include_str!("../../../data/oficina/07-lista.typ"),
+        include_str!("../../../data/oficina/07-gabarito.typ"),
+    ),
 ];
 
 /// Um passo da solução: a frase, o que mostrar e, se houver, o porquê desenrolado.
@@ -91,7 +97,7 @@ pub struct Chip {
 
 /// Listas cujos itens são enunciados com texto e várias contas.
 fn mixed(id: &str) -> bool {
-    id == "04"
+    id == "04" || id == "07"
 }
 
 pub struct Topic {
@@ -127,6 +133,7 @@ pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, St
         "04" => vector::solve(it).map(|(_, steps)| steps),
         "05" => expo::solve(it).map(|(_, steps)| steps),
         "06" => abs::solve(it).map(|(_, steps)| steps),
+        "07" => trig::solve(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
 }
@@ -463,6 +470,71 @@ mod tests {
             for (i, it) in level.items.iter().enumerate() {
                 println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
                 for st in solution("06", l, i).unwrap() {
+                    let show = match &st.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", st.say);
+                    if let Some(w) = st.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn trig_matches_the_teachers_answers() {
+        let s = sheet("07");
+        assert_eq!(s.title, "Trigonometria essencial");
+        let key = raw_sheet(source("07"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = trig::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                match trig::solve(it) {
+                    Ok((got, steps)) => {
+                        if got != want {
+                            bad.push(format!(
+                                "{}, {}) {}: {} ≠ {}",
+                                level.name,
+                                letter(i),
+                                it.node.text(),
+                                trig::answer_text(&got),
+                                trig::answer_text(&want)
+                            ));
+                        }
+                        assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                        for st in &steps {
+                            let all = format!("{} {}", st.say, st.why.clone().unwrap_or_default());
+                            assert!(
+                                !all.contains('{') && !all.contains("  ") && !all.contains("+ −") && !all.contains(" ."),
+                                "{}, {}): {all}",
+                                level.name,
+                                letter(i)
+                            );
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}, {}) {}: {e}", level.name, letter(i), it.node.text())),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_07 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_07() {
+        for (l, level) in sheet("07").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
+                for st in solution("07", l, i).unwrap() {
                     let show = match &st.show {
                         Some(Show::Math { node }) => format!("   [{}]", node.text()),
                         Some(Show::Lines { nodes }) => format!(

@@ -210,6 +210,8 @@ export type MathNode =
   | { k: "rel"; items: MathNode[]; ops: string[] }
   /** Alternativas: `x = −4 ou x = 4`. */
   | { k: "or"; items: MathNode[] }
+  /** Intervalo: `[0, 2π]`; `left`/`right`: a ponta entra. */
+  | { k: "interval"; a: MathNode; b: MathNode; left: boolean; right: boolean }
   /** Índice: `vₓ`. */
   | { k: "sub"; base: MathNode; sub: MathNode }
   | { k: "bold"; e: MathNode }

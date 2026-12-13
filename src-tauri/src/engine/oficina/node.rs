@@ -61,6 +61,13 @@ pub enum Node {
     Or {
         items: Vec<Node>,
     },
+    /// Intervalo: `[0, 2π]`; `left`/`right` dizem se a ponta entra.
+    Interval {
+        a: Box<Node>,
+        b: Box<Node>,
+        left: bool,
+        right: bool,
+    },
     /// Índice: `vₓ`.
     Sub {
         base: Box<Node>,
@@ -99,6 +106,15 @@ impl Node {
     }
 
     /// Sem os parênteses de fora.
+    /// `sen x` ou `sen²x`: entre dois fatores assim vai um espaço.
+    pub fn is_fun(&self) -> bool {
+        match self {
+            Node::Fun { .. } => true,
+            Node::Pow { base, .. } => matches!(**base, Node::Fun { .. }),
+            _ => false,
+        }
+    }
+
     pub fn inner(&self) -> &Node {
         match self {
             Node::Group { e } => e.inner(),
@@ -122,7 +138,7 @@ impl Node {
             | Node::Tuple { items }
             | Node::Rel { items, .. }
             | Node::Or { items } => items.iter().any(|i| i.has_var(c)),
-            Node::Gt { a, b } => a.has_var(c) || b.has_var(c),
+            Node::Gt { a, b } | Node::Interval { a, b, .. } => a.has_var(c) || b.has_var(c),
             Node::Sub { base, sub } => base.has_var(c) || sub.has_var(c),
             Node::Fun { arg, .. } => arg.has_var(c),
             Node::Pow { base, exp } => base.has_var(c) || exp.has_var(c),
@@ -142,6 +158,8 @@ impl Node {
                 for (i, item) in items[1..].iter().enumerate() {
                     if dots[i] {
                         s.push_str(" · ");
+                    } else if item.is_fun() && !s.ends_with(')') {
+                        s.push(' ');
                     }
                     s.push_str(&item.text());
                 }
@@ -154,6 +172,20 @@ impl Node {
                 }
                 s
             }
+            Node::Pow { base, exp } if matches!(**base, Node::Fun { .. }) => match &**base {
+                // `sen²x`: o expoente vai no nome da função.
+                Node::Fun { name, arg } => {
+                    let pw = Node::Pow {
+                        base: Box::new(Node::Var { v: 'f' }),
+                        exp: exp.clone(),
+                    }
+                    .text();
+                    let sup = pw.trim_start_matches('f');
+                    let sep = if matches!(**arg, Node::Group { .. }) { "" } else { " " };
+                    format!("{name}{sup}{sep}{}", arg.text())
+                }
+                _ => String::new(),
+            },
             Node::Pow { base, exp } => {
                 let e = exp.text();
                 match e
@@ -177,6 +209,13 @@ impl Node {
                 s
             }
             Node::Or { items } => items.iter().map(|i| i.text()).collect::<Vec<_>>().join(" ou "),
+            Node::Interval { a, b, left, right } => format!(
+                "{}{}, {}{}",
+                if *left { "[" } else { "(" },
+                a.text(),
+                b.text(),
+                if *right { "]" } else { ")" }
+            ),
             Node::Sub { base, sub } => match sub.text().as_str() {
                 "x" => format!("{}ₓ", base.text()),
                 "y" => format!("{}ᵧ", base.text()),
@@ -189,7 +228,10 @@ impl Node {
                 "({})",
                 items.iter().map(|i| i.text()).collect::<Vec<_>>().join(", ")
             ),
-            Node::Fun { name, arg } => format!("{name} {}", arg.text()),
+            Node::Fun { name, arg } => match **arg {
+                Node::Group { .. } => format!("{name}{}", arg.text()),
+                _ => format!("{name} {}", arg.text()),
+            },
             Node::Root { index, e } => {
                 let sign = match index {
                     2 => "√".to_string(),
