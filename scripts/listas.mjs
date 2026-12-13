@@ -15,6 +15,8 @@ const READY = [
   ["04 - gabarito.typ", "04-gabarito.typ"],
   ["05 - Expoentes negativos e fracionários.typ", "05-lista.typ"],
   ["05 - gabarito.typ", "05-gabarito.typ"],
+  ["06 - Módulo.typ", "06-lista.typ"],
+  ["06 - gabarito.typ", "06-gabarito.typ"],
 ];
 
 for (const [src, dst] of READY) {

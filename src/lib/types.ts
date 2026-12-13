@@ -206,6 +206,10 @@ export type MathNode =
   /** Cadeia de igualdades nos passos: `(2x)² = 4x²`. */
   | { k: "eq"; items: MathNode[] }
   | { k: "gt"; a: MathNode; b: MathNode }
+  /** Cadeia de comparações: `−3 < x < 3`; `ops[i]` antes de `items[i + 1]`. */
+  | { k: "rel"; items: MathNode[]; ops: string[] }
+  /** Alternativas: `x = −4 ou x = 4`. */
+  | { k: "or"; items: MathNode[] }
   /** Índice: `vₓ`. */
   | { k: "sub"; base: MathNode; sub: MathNode }
   | { k: "bold"; e: MathNode }

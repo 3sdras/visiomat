@@ -36,6 +36,10 @@ function row(n: MathNode, slash = false): string {
       return `<mrow>${n.items.map((it, i) => (i > 0 ? mo("=") : "") + row(it, slash)).join("")}</mrow>`;
     case "gt":
       return `<mrow>${row(n.a, slash)}${mo("&gt;")}${row(n.b, slash)}</mrow>`;
+    case "rel":
+      return `<mrow>${n.items.map((it, i) => (i > 0 ? mo(esc(n.ops[i - 1])) : "") + row(it, slash)).join("")}</mrow>`;
+    case "or":
+      return `<mrow>${n.items.map((it) => row(it, slash)).join(`<mtext>&#160;ou&#160;</mtext>`)}</mrow>`;
     case "sub":
       return `<msub>${row(n.base, slash)}${row(n.sub, slash)}</msub>`;
     case "bold":

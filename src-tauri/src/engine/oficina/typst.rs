@@ -23,6 +23,8 @@ pub struct Item {
     pub cond_text: String,
     /// O enunciado inteiro, quando mistura texto e contas: `|v| = 8, θ = 0°: determine (vₓ, vᵧ).`
     pub parts: Option<Vec<Part>>,
+    /// As contas da condição que dão para ler: `x > 0` em `|x|, $x>0$`.
+    pub given: Vec<Node>,
 }
 
 /// Um pedaço de um texto com contas.
@@ -187,6 +189,7 @@ pub fn mixed_item(s: &str) -> Result<Item, String> {
         cond: Cond::None,
         cond_text: String::new(),
         parts: Some(ps),
+        given: Vec::new(),
     })
 }
 
@@ -209,8 +212,18 @@ pub fn item(s: &str) -> Result<Item, String> {
     } else {
         Cond::None
     };
-    let cond_text = rest
-        .replace('$', "")
+    let mut given = Vec::new();
+    let mut shown = String::new();
+    for (i, piece) in rest.split('$').enumerate() {
+        match expr(piece) {
+            Ok(n) if i % 2 == 1 => {
+                shown.push_str(&n.text());
+                given.push(n);
+            }
+            _ => shown.push_str(piece),
+        }
+    }
+    let cond_text = shown
         .replace("in NN", "∈ ℕ")
         .replace("in ZZ", "∈ ℤ")
         .split_whitespace()
@@ -224,6 +237,7 @@ pub fn item(s: &str) -> Result<Item, String> {
         cond,
         cond_text,
         parts: None,
+        given,
     })
 }
 
@@ -262,7 +276,7 @@ fn tokens(s: &str) -> Result<Vec<Tok>, String> {
         } else if c == '∄' {
             out.push(Tok::Word(c.to_string()));
             i += 1;
-        } else if "()^-+/,|_=>°".contains(c) {
+        } else if "()^-+/,|_=<>!°".contains(c) {
             out.push(Tok::Sym(c));
             i += 1;
         } else {
@@ -277,6 +291,7 @@ pub fn expr(s: &str) -> Result<Node, String> {
     let mut p = Parser {
         toks: tokens(s)?,
         at: 0,
+        abs: 0,
     };
     let n = p.relation()?;
     match p.peek() {
@@ -288,6 +303,8 @@ pub fn expr(s: &str) -> Result<Node, String> {
 struct Parser {
     toks: Vec<Tok>,
     at: usize,
+    /// Quantos `|` abertos: dentro de um módulo, o próximo `|` o fecha.
+    abs: usize,
 }
 
 impl Parser {
@@ -314,14 +331,38 @@ impl Parser {
         }
     }
 
-    /// `a = b = c` ou `a > b`.
+    /// `a = b = c`, `a > b` ou `a <= b`, `a != b`…
     fn relation(&mut self) -> Result<Node, String> {
         let first = self.sum()?;
-        if self.sym('>') {
+        let op = match self.peek() {
+            Some(Tok::Sym(c @ ('<' | '>' | '!'))) => *c,
+            _ => '=',
+        };
+        if op != '=' {
             self.at += 1;
-            return Ok(Node::Gt {
-                a: Box::new(first),
-                b: Box::new(self.sum()?),
+            let eq = self.sym('=');
+            if eq {
+                self.at += 1;
+            }
+            let b = self.sum()?;
+            return Ok(match (op, eq) {
+                ('>', false) => Node::Gt {
+                    a: Box::new(first),
+                    b: Box::new(b),
+                },
+                ('!', false) => return Err("faltou '=' depois de '!'".into()),
+                _ => Node::Rel {
+                    items: vec![first, b],
+                    ops: vec![
+                        match (op, eq) {
+                            ('<', false) => "<",
+                            ('<', true) => "≤",
+                            ('>', _) => "≥",
+                            _ => "≠",
+                        }
+                        .to_string(),
+                    ],
+                },
             });
         }
         let mut items = vec![first];
@@ -360,6 +401,8 @@ impl Parser {
     fn starts_factor(&self) -> bool {
         match self.peek() {
             Some(Tok::Num(_)) | Some(Tok::Sym('(')) => true,
+            // `2|x − 1|` e `|x||y|`; dentro de um módulo, o `|` o fecha.
+            Some(Tok::Sym('|')) => self.abs == 0,
             Some(Tok::Word(w)) => w != "dot" && w != "slash",
             _ => false,
         }
@@ -451,7 +494,9 @@ impl Parser {
                 Ok(Node::Tuple { items })
             }
             Some(Tok::Sym('|')) => {
+                self.abs += 1;
                 let e = self.sum()?;
+                self.abs -= 1;
                 self.expect('|')?;
                 Ok(Node::Abs { e: Box::new(e) })
             }
@@ -463,6 +508,7 @@ impl Parser {
                     Ok(Node::Bold { e: Box::new(e) })
                 }
                 "theta" => Ok(Node::Var { v: 'θ' }),
+                "RR" => Ok(Node::Var { v: 'ℝ' }),
                 "cos" | "sin" | "tan" => Ok(Node::Fun {
                     name: w.clone(),
                     arg: Box::new(self.power()?),
@@ -578,6 +624,20 @@ mod tests {
         assert_eq!(expr("sqrt(3) slash 2").unwrap().text(), "√3/2");
         let i = mixed_item("$theta=30°$, $v_x=6sqrt(3)$: determine $|bold(v)|$.").unwrap();
         assert_eq!(i.parts.unwrap().len(), 6);
+    }
+
+    #[test]
+    fn absolute_values_are_read() {
+        assert_eq!(expr("2|x-1|=6").unwrap().text(), "2|x − 1| = 6");
+        assert_eq!(expr("|x||y|").unwrap().text(), "|x||y|");
+        assert_eq!(expr("|x-y|<=|x|+|y|").unwrap().text(), "|x − y| ≤ |x| + |y|");
+        assert_eq!(expr("|x| >= 5").unwrap().text(), "|x| ≥ 5");
+        assert_eq!(expr("x != -1").unwrap().text(), "x ≠ −1");
+        let i = item("$|2x-1|$, $2x-1<0$").unwrap();
+        assert_eq!(i.cond_text, "2x − 1 < 0");
+        assert_eq!(i.given.len(), 1);
+        assert_eq!(item("$|x|=x$, $x<0$?").unwrap().cond_text, "x < 0?");
+        assert_eq!(parts("Resolva em $RR$.").unwrap()[1], Part::Math { node: Node::Var { v: 'ℝ' } });
     }
 
     #[test]

@@ -52,6 +52,15 @@ pub enum Node {
         a: Box<Node>,
         b: Box<Node>,
     },
+    /// Uma cadeia de comparações: `−3 < x < 3`, `x ≠ 1`; `ops[i]` fica antes de `items[i + 1]`.
+    Rel {
+        items: Vec<Node>,
+        ops: Vec<String>,
+    },
+    /// Alternativas: `x = −4 ou x = 4`.
+    Or {
+        items: Vec<Node>,
+    },
     /// Índice: `vₓ`.
     Sub {
         base: Box<Node>,
@@ -107,9 +116,12 @@ impl Node {
             | Node::Bold { e }
             | Node::Abs { e }
             | Node::Deg { e } => e.has_var(c),
-            Node::Mul { items, .. } | Node::Sum { items, .. } | Node::Eq { items } | Node::Tuple { items } => {
-                items.iter().any(|i| i.has_var(c))
-            }
+            Node::Mul { items, .. }
+            | Node::Sum { items, .. }
+            | Node::Eq { items }
+            | Node::Tuple { items }
+            | Node::Rel { items, .. }
+            | Node::Or { items } => items.iter().any(|i| i.has_var(c)),
             Node::Gt { a, b } => a.has_var(c) || b.has_var(c),
             Node::Sub { base, sub } => base.has_var(c) || sub.has_var(c),
             Node::Fun { arg, .. } => arg.has_var(c),
@@ -157,6 +169,14 @@ impl Node {
             Node::Frac { num, den } => format!("{}/{}", wrap(num), wrap(den)),
             Node::Eq { items } => items.iter().map(|i| i.text()).collect::<Vec<_>>().join(" = "),
             Node::Gt { a, b } => format!("{} > {}", a.text(), b.text()),
+            Node::Rel { items, ops } => {
+                let mut s = items[0].text();
+                for (op, item) in ops.iter().zip(&items[1..]) {
+                    s.push_str(&format!(" {op} {}", item.text()));
+                }
+                s
+            }
+            Node::Or { items } => items.iter().map(|i| i.text()).collect::<Vec<_>>().join(" ou "),
             Node::Sub { base, sub } => match sub.text().as_str() {
                 "x" => format!("{}ₓ", base.text()),
                 "y" => format!("{}ᵧ", base.text()),

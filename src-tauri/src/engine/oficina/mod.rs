@@ -1,5 +1,6 @@
 //! Oficina (ESPEC-v7): as listas do professor e a solução passo a passo de cada item.
 
+pub mod abs;
 pub mod expand;
 pub mod expo;
 pub mod mono;
@@ -43,6 +44,11 @@ const SOURCES: &[(&str, &str, &str)] = &[
         "05",
         include_str!("../../../data/oficina/05-lista.typ"),
         include_str!("../../../data/oficina/05-gabarito.typ"),
+    ),
+    (
+        "06",
+        include_str!("../../../data/oficina/06-lista.typ"),
+        include_str!("../../../data/oficina/06-gabarito.typ"),
     ),
 ];
 
@@ -120,6 +126,7 @@ pub fn solution(topic: &str, level: usize, index: usize) -> Result<Vec<Step>, St
         "03" => expand::solve(it).map(|(_, steps)| steps),
         "04" => vector::solve(it).map(|(_, steps)| steps),
         "05" => expo::solve(it).map(|(_, steps)| steps),
+        "06" => abs::solve(it).map(|(_, steps)| steps),
         _ => sign::solution(it),
     }
 }
@@ -406,6 +413,71 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn absolute_values_match_the_teachers_answers() {
+        let s = sheet("06");
+        assert_eq!(s.title, "Módulo");
+        let key = raw_sheet(source("06"));
+        let mut bad = Vec::new();
+        for (l, level) in s.levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                let want = abs::parse_answer(&key.levels[l].items[i])
+                    .unwrap_or_else(|e| panic!("gabarito {}, {}): {e}", level.name, letter(i)));
+                match abs::solve(it) {
+                    Ok((got, steps)) => {
+                        if got != want {
+                            bad.push(format!(
+                                "{}, {}) {}: {} ≠ {}",
+                                level.name,
+                                letter(i),
+                                it.node.text(),
+                                abs::answer_text(&got),
+                                abs::answer_text(&want)
+                            ));
+                        }
+                        assert!(steps.len() >= 2, "{}, {})", level.name, letter(i));
+                        for st in &steps {
+                            let all = format!("{} {}", st.say, st.why.clone().unwrap_or_default());
+                            assert!(
+                                !all.contains('{') && !all.contains("  ") && !all.contains("+ −") && !all.contains(" ."),
+                                "{}, {}): {all}",
+                                level.name,
+                                letter(i)
+                            );
+                        }
+                    }
+                    Err(e) => bad.push(format!("{}, {}) {}: {e}", level.name, letter(i), it.node.text())),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// `cargo test dump_06 -- --ignored --nocapture` mostra todas as soluções.
+    #[test]
+    #[ignore]
+    fn dump_06() {
+        for (l, level) in sheet("06").levels.iter().enumerate() {
+            for (i, it) in level.items.iter().enumerate() {
+                println!("\n## {} {}) {} {}", level.name, letter(i), it.node.text(), it.cond_text);
+                for st in solution("06", l, i).unwrap() {
+                    let show = match &st.show {
+                        Some(Show::Math { node }) => format!("   [{}]", node.text()),
+                        Some(Show::Lines { nodes }) => format!(
+                            "   [{}]",
+                            nodes.iter().map(|n| n.text()).collect::<Vec<_>>().join(" | ")
+                        ),
+                        _ => String::new(),
+                    };
+                    println!("- {}{show}", st.say);
+                    if let Some(w) = st.why {
+                        println!("    por quê: {w}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
